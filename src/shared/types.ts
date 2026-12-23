@@ -12,9 +12,9 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
   'native-ultra': {
     id: 'native-ultra',
-    label: '超清画质 (60fps / 100Mbps)',
+    label: '超清画质 (60fps / 150Mbps)',
     shortLabel: '超清',
-    maxBitrateKbps: 50000,
+    maxBitrateKbps: 150000,
     maxFramerate: 60,
     preferredCodec: 'VP9',
   },

@@ -89,7 +89,7 @@ const PRESETS: Record<
   QualityPresetId,
   { maxBitrateKbps: number; maxFramerate: number; preferredCodec: 'VP9' | 'H264' }
 > = {
-  'native-ultra': { maxBitrateKbps: 100000, maxFramerate: 60, preferredCodec: 'H264' },
+  'native-ultra': { maxBitrateKbps: 150000, maxFramerate: 60, preferredCodec: 'VP9' },
   'balanced-60': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264' },
   'crisp-30': { maxBitrateKbps: 16000, maxFramerate: 30, preferredCodec: 'VP9' },
   'smooth-low': { maxBitrateKbps: 6000, maxFramerate: 30, preferredCodec: 'H264' },
@@ -1063,13 +1063,13 @@ function optimizeOpusSdp(sdp: string): string {
     }
     return match;
   });
-  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/, '$1b=AS:100000\r\n');
+  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/, '$1b=AS:150000\r\n');
   const videoPts: string[] = [];
   out.replace(/a=rtpmap:(\d+) (?:VP9|VP8|H264|AV1)\/90000\r\n/g, (_m, pt) => {
     videoPts.push(pt);
     return _m;
   });
-  const bitrateFmtp = 'x-google-min-bitrate=6000;x-google-start-bitrate=20000;x-google-max-bitrate=100000';
+  const bitrateFmtp = 'x-google-min-bitrate=6000;x-google-start-bitrate=25000;x-google-max-bitrate=150000';
   for (const pt of videoPts) {
     const fmtpRe = new RegExp(`(a=fmtp:${pt} )([^\\r\\n]+)(\\r\\n)`);
     if (fmtpRe.test(out)) {
@@ -1257,7 +1257,7 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
             const p = PRESETS[parsed.preset];
             const params = hostVideoSender.getParameters();
             if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-            params.encodings[0].maxBitrate = (p.maxBitrateKbps > 0 ? p.maxBitrateKbps : 100000) * 1000;
+            params.encodings[0].maxBitrate = (p.maxBitrateKbps > 0 ? p.maxBitrateKbps : 150000) * 1000;
             params.encodings[0].maxFramerate = p.maxFramerate;
             params.encodings[0].scaleResolutionDownBy =
               parsed.preset === 'smooth-low' ? 2.0 : parsed.preset === 'crisp-30' ? 1.25 : 1.0;
@@ -1350,7 +1350,7 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
       try {
         const params = hostVideoSender.getParameters();
         if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-        params.encodings[0].maxBitrate = (preset.maxBitrateKbps > 0 ? preset.maxBitrateKbps : 100000) * 1000;
+        params.encodings[0].maxBitrate = (preset.maxBitrateKbps > 0 ? preset.maxBitrateKbps : 150000) * 1000;
         params.encodings[0].maxFramerate = preset.maxFramerate;
         params.encodings[0].scaleResolutionDownBy = 1.0;
         params.degradationPreference = (settings.defaultQuality || 'native-ultra') === 'smooth-low' ? 'balanced' : 'maintain-resolution';

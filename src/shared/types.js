@@ -1,8 +1,8 @@
 export const QUALITY_PRESETS = {
     'native-ultra': {
         id: 'native-ultra',
-        label: '超清画质 (60fps / 100Mbps)',
-        maxBitrateKbps: 50000,
+        label: '超清画质 (60fps / 150Mbps)',
+        maxBitrateKbps: 150000,
         maxFramerate: 60,
         nativeResolution: true,
         preferredCodec: 'VP9',

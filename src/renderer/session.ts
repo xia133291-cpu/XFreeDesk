@@ -52,13 +52,13 @@ function optimizeMediaSdp(sdp: string): string {
     }
     return match;
   });
-  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/, '$1b=AS:100000\r\n');
+  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/, '$1b=AS:150000\r\n');
   const videoPts: string[] = [];
   out.replace(/a=rtpmap:(\d+) (?:VP9|VP8|H264|AV1)\/90000\r\n/g, (_m, pt) => {
     videoPts.push(pt);
     return _m;
   });
-  const bitrateFmtp = 'x-google-min-bitrate=6000;x-google-start-bitrate=20000;x-google-max-bitrate=100000';
+  const bitrateFmtp = 'x-google-min-bitrate=6000;x-google-start-bitrate=25000;x-google-max-bitrate=150000';
   for (const pt of videoPts) {
     const fmtpRe = new RegExp(`(a=fmtp:${pt} )([^\\r\\n]+)(\\r\\n)`);
     if (fmtpRe.test(out)) {

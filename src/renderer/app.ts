@@ -487,7 +487,8 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
-  { version: 'v0.4.19', date: '12-23', notes: '重塑 macOS 质感深色模式与全端主题色按钮胶囊联动、修复设置页排版与已登录账号绑定凭证自动续签、全面升级官网设计与功能介绍。' },
+  { version: 'v0.4.20', date: '12-23', notes: '优化大文件 P2P 分片流控防止传输卡顿、增强剪贴板文件识别与复制粘贴直传、升级《服务条款》与《隐私政策》文档阅读器。' },
+  { version: 'v0.4.19', date: '12-23', notes: '重塑主题色系、修复设置页排版与已登录账号绑定凭证自动续签、全面升级官网设计与功能介绍。' },
   { version: 'v0.4.18', date: '12-23', notes: '修复原画质码率与清晰度策略、无保存设备时误显信令未连接、文件传输弹窗毛玻璃重塑与复制粘贴中文文件识别，优化后台登录设备展示与设置页排版。' },
   { version: 'v0.4.17', date: '12-23', notes: '全新 XFreeDesk Logo、账号下拉切换、账号绑定免密直连、主题色与深浅模式切换、通知更新日志浮窗、登录页动态极光背景与记住密码。' },
   { version: 'v0.4.16', date: '12-22', notes: '文件传输新增盘符下拉切换与路径回车定位；最近会话按设备码去重仅保留最近一次。' },
@@ -1815,22 +1816,51 @@ function attachFileChannel(channel: RTCDataChannel, partnerName: string): void {
 
 async function streamBytesOverChannel(channel: RTCDataChannel, name: string, bytes: Uint8Array, task?: QueueTask): Promise<void> {
   channel.send(JSON.stringify({ type: 'file-start', name, size: bytes.byteLength }));
-  const chunkSize = 64 * 1024;
+  const chunkSize = 16 * 1024;
   let offset = 0;
+  let lastRender = 0;
+  let chunkCount = 0;
   while (offset < bytes.byteLength) {
-    if (channel.bufferedAmount > 4 * 1024 * 1024) {
-      await new Promise((r) => setTimeout(r, 25));
+    if (channel.readyState !== 'open') {
+      if (task) {
+        task.detail = '连接已断开';
+        renderTransferQueue();
+      }
+      return;
+    }
+    if (channel.bufferedAmount > 1024 * 1024) {
+      channel.bufferedAmountLowThreshold = 256 * 1024;
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          channel.removeEventListener('bufferedamountlow', finish);
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = window.setTimeout(finish, 120);
+        channel.addEventListener('bufferedamountlow', finish, { once: true });
+      });
       continue;
     }
     const end = Math.min(bytes.byteLength, offset + chunkSize);
     channel.send(bytes.slice(offset, end).buffer);
     offset = end;
-    if (task) {
+    chunkCount += 1;
+    const now = performance.now();
+    if (task && (now - lastRender >= 80 || offset >= bytes.byteLength)) {
+      lastRender = now;
       task.percent = Math.min(100, Math.round((offset / bytes.byteLength) * 100));
       renderTransferQueue();
     }
+    if (chunkCount % 16 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
   }
-  channel.send(JSON.stringify({ type: 'file-end' }));
+  if (channel.readyState === 'open') {
+    channel.send(JSON.stringify({ type: 'file-end' }));
+  }
   if (task) {
     task.percent = 100;
     task.done = true;
@@ -2361,10 +2391,47 @@ async function init(): Promise<void> {
     showInfoModal('端到端加密说明', 'FreeDesk 所有远程桌面画面、键鼠指令与文件传输均基于 WebRTC DTLS / SRTP 与 AES-256 加密通道点对点传输，中继节点无法解密会话内容。');
   $('btnLoginHelp').onclick = () =>
     showInfoModal('快速帮助', '1. 新用户请点击「注册账号」，获取邮箱验证码完成注册即可登录。<br/>2. 登录后在「设备列表」即可查看本机设备代码与临时密码。<br/>3. 输入伙伴设备代码与密码即可建立原画质远程连接。');
-  $('btnTermsLink').onclick = () =>
-    showInfoModal('XFreeDesk 服务条款', 'XFreeDesk 仅用于授权设备的远程协助、运维管理与文件传输。使用本软件即表示您承诺仅在获得设备所有者明确授权的前提下发起远程连接。');
-  $('btnPrivacyLink').onclick = () =>
-    showInfoModal('XFreeDesk 隐私政策', '您的账号信息、设备代码与连接记录均本地或私有部署保存；临时密码每次刷新即时生效，不会向任何第三方上传您的桌面画面或文件。');
+  const DOC_CONTENT: Record<'terms' | 'privacy', { title: string; icon: string; html: string }> = {
+    terms: {
+      title: 'XFreeDesk 服务条款',
+      icon: 'scroll-text',
+      html: `
+        <div class="doc-reader-callout"><strong>核心摘要：</strong>XFreeDesk 仅用于已获得明确授权的远程协助、个人跨设备办公与 IT 运维管理。任何未经设备所有者许可的接入均被严格禁止。</div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>服务内容与授权范围</h4><p>XFreeDesk 为您提供跨平台原画质远程桌面控制、双向文件传输、剪贴板同步及音频转发服务。您在发起每一次远程连接前，须确保已获得目标设备所有者的明确知情与授权。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">02</span>账号安全与设备绑定</h4><p>您应妥善保管注册账号、设备代码及临时/自定义访问密码。开启「同账号绑定免密直连」后，仅您本人名下且通过身份校验的设备可免密接入，您可随时在设置中解绑或关闭允许远控。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">03</span>合规使用与禁止行为</h4><p>严禁利用本软件从事未经授权的渗透控制、恶意文件传播、干扰第三方系统运行或任何违反所在地区法律法规的行为。一经发现，我们有权立即中止相关账号与设备的信令服务。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">04</span>服务变更与免责说明</h4><p>我们将持续通过在线更新优化传输性能与安全性。因不可抗力、基础网络运营商故障或用户自身设备权限未正确开启导致的连接中断，XFreeDesk 将协助排查但不承担间接损失赔偿责任。</p></div>
+      `,
+    },
+    privacy: {
+      title: 'XFreeDesk 隐私政策',
+      icon: 'shield-check',
+      html: `
+        <div class="doc-reader-callout"><strong>隐私承诺：</strong>所有远程桌面音视频流与文件传输均通过 DTLS / AES-256 端到端加密直传，XFreeDesk 服务端不录制、不存储、不解析您的屏幕画面、键鼠输入或文件内容。</div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>我们收集的必要信息</h4><p>为完成账号认证、设备在线状态同步与安全审计，我们仅收集您主动提供的邮箱/手机号、设备识别码、设备名称/硬件型号以及必要的登录 IP 与时间记录。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">02</span>端到端加密与本地存储</h4><p>您的连接密码、会话记录、收藏设备及记住密码配置均优先加密保存在本地客户端；P2P 通道建立后，媒体流与文件分片直接在通信双方之间传输，不经过服务端留存。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">03</span>被控端知情与权限控制</h4><p>当本机被远程控制时，系统会在桌面右上角常驻悬浮提示并支持一键断开；您也可开启「被控时需本机弹窗确认」及「断开自动锁屏」，充分保障办公隐私。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">04</span>您的权利与账号管理</h4><p>您可随时在客户端「设置与安全」中修改或清除自定义密码、关闭远程控制权限、退出或切换账号，或联系管理员注销账号并清理关联设备绑定记录。</p></div>
+      `,
+    },
+  };
+  const openDocReader = (tab: 'terms' | 'privacy') => {
+    $('docReaderHeading').textContent = DOC_CONTENT[tab].title;
+    $('docReaderBody').innerHTML = DOC_CONTENT[tab].html;
+    $('docReaderBody').scrollTop = 0;
+    const iconBox = $('docReaderIconBox');
+    iconBox.innerHTML = `<i data-lucide="${DOC_CONTENT[tab].icon}" class="ico-md"></i>`;
+    $('docTabTerms').classList.toggle('active', tab === 'terms');
+    $('docTabPrivacy').classList.toggle('active', tab === 'privacy');
+    $('docReaderModal').classList.remove('hidden');
+    refreshIcons();
+  };
+  $('btnTermsLink').onclick = () => openDocReader('terms');
+  $('btnPrivacyLink').onclick = () => openDocReader('privacy');
+  $('docTabTerms').onclick = () => openDocReader('terms');
+  $('docTabPrivacy').onclick = () => openDocReader('privacy');
+  $('btnCloseDocReader').onclick = () => $('docReaderModal').classList.add('hidden');
+  $('btnAckDocReader').onclick = () => $('docReaderModal').classList.add('hidden');
   $('btnCloseInfoModal').onclick = () => {
     $('infoModal').classList.add('hidden');
   };

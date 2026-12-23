@@ -639,30 +639,47 @@ ipcMain.handle('read-clipboard-files', async () => {
   const readPaths = (): Promise<string[]> =>
     new Promise((resolve) => {
       if (process.platform === 'win32') {
+        const directPaths: string[] = [];
+        try {
+          const buf = clipboard.readBuffer('FileNameW');
+          if (buf && buf.length >= 4) {
+            const decoded = buf.toString('utf16le').replace(/\0+$/, '').trim();
+            if (decoded && fs.existsSync(decoded)) directPaths.push(decoded);
+          }
+        } catch {
+          // ignore
+        }
         const psScript = [
           '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
           'Add-Type -AssemblyName System.Windows.Forms',
+          '$list = @()',
           '$f = [System.Windows.Forms.Clipboard]::GetFileDropList()',
-          'if ($f -and $f.Count -gt 0) {',
-          '  $arr = @($f | ForEach-Object { [string]$_ })',
-          '  $json = $arr | ConvertTo-Json -Compress',
-          '  if ($arr.Count -eq 1) { $json = "[" + $json + "]" }',
+          'if ($f -and $f.Count -gt 0) { $list = @($f | ForEach-Object { [string]$_ }) }',
+          'if ($list.Count -eq 0) { $obj = [System.Windows.Forms.Clipboard]::GetDataObject(); if ($obj -and $obj.GetDataPresent([System.Windows.Forms.DataFormats]::FileDrop)) { $d = $obj.GetData([System.Windows.Forms.DataFormats]::FileDrop); if ($d) { $list = @($d | ForEach-Object { [string]$_ }) } } }',
+          'if ($list.Count -gt 0) {',
+          '  $json = $list | ConvertTo-Json -Compress',
+          '  if ($list.Count -eq 1) { $json = "[" + $json + "]" }',
           '  [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))',
           '}',
         ].join('; ');
         execFile(
           'powershell.exe',
           ['-NoProfile', '-NonInteractive', '-STA', '-Command', psScript],
-          { windowsHide: true, timeout: 5000 },
+          { windowsHide: true, timeout: 8000 },
           (err, stdout) => {
-            if (err || !stdout || !stdout.trim()) return resolve([]);
-            try {
-              const json = Buffer.from(stdout.trim(), 'base64').toString('utf8');
-              const parsed = JSON.parse(json);
-              resolve(Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : []);
-            } catch {
-              resolve([]);
+            if (!err && stdout && stdout.trim()) {
+              try {
+                const json = Buffer.from(stdout.trim(), 'base64').toString('utf8');
+                const parsed = JSON.parse(json);
+                if (Array.isArray(parsed)) {
+                  const merged = Array.from(new Set([...parsed.filter((s) => typeof s === 'string' && s.trim()), ...directPaths]));
+                  return resolve(merged);
+                }
+              } catch {
+                // fallback to directPaths
+              }
             }
+            resolve(directPaths);
           }
         );
       } else if (process.platform === 'darwin') {

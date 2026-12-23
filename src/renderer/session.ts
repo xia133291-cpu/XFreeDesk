@@ -104,6 +104,25 @@ function updateFileTransferUi(name: string, sent: number, total: number, savedPa
   `;
 }
 
+async function waitChannelDrain(ch: RTCDataChannel, highWaterBytes: number): Promise<boolean> {
+  if (ch.readyState !== 'open') return false;
+  if (ch.bufferedAmount <= highWaterBytes) return true;
+  ch.bufferedAmountLowThreshold = Math.min(256 * 1024, Math.floor(highWaterBytes / 2));
+  await new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      ch.removeEventListener('bufferedamountlow', finish);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, 120);
+    ch.addEventListener('bufferedamountlow', finish, { once: true });
+  });
+  return ch.readyState === 'open';
+}
+
 async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPaste = false): Promise<void> {
   if (!fileChannel || fileChannel.readyState !== 'open') {
     showToast('文件通道尚未就绪', 'error');
@@ -112,19 +131,31 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
   showToast(clipboardPaste ? `正在传输粘贴文件：${name}` : `正在传输文件：${name}`, 'info');
   if (!clipboardPaste) updateFileTransferUi(name, 0, bytes.byteLength);
   fileChannel.send(JSON.stringify({ type: 'file-start', name, size: bytes.byteLength, clipboardPaste }));
-  const chunkSize = 64 * 1024;
+  const chunkSize = 16 * 1024;
   let offset = 0;
+  let lastUiUpdate = 0;
+  let chunkCount = 0;
   while (offset < bytes.byteLength) {
-    if (fileChannel.bufferedAmount > 4 * 1024 * 1024) {
-      await new Promise((r) => setTimeout(r, 20));
-      continue;
+    if (!(await waitChannelDrain(fileChannel, 1024 * 1024))) {
+      showToast(`文件传输中断：${name}`, 'error');
+      return;
     }
     const end = Math.min(bytes.byteLength, offset + chunkSize);
     fileChannel.send(bytes.slice(offset, end).buffer);
     offset = end;
-    if (!clipboardPaste) updateFileTransferUi(name, offset, bytes.byteLength);
+    chunkCount += 1;
+    const now = performance.now();
+    if (!clipboardPaste && (now - lastUiUpdate >= 80 || offset >= bytes.byteLength)) {
+      lastUiUpdate = now;
+      updateFileTransferUi(name, offset, bytes.byteLength);
+    }
+    if (chunkCount % 16 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
   }
-  fileChannel.send(JSON.stringify({ type: 'file-end' }));
+  if (fileChannel.readyState === 'open') {
+    fileChannel.send(JSON.stringify({ type: 'file-end' }));
+  }
 }
 
 async function pasteClipboardFilesOrText(): Promise<boolean> {
@@ -521,8 +552,10 @@ function bindEvents(): void {
     sendControl({ type: 'mouse-wheel', deltaX: e.deltaX, deltaY: e.deltaY });
   });
   window.addEventListener('keydown', async (e) => {
-    const tag = (document.activeElement?.tagName || '').toUpperCase();
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const activeEl = document.activeElement as HTMLInputElement | null;
+    const tag = (activeEl?.tagName || '').toUpperCase();
+    const isTextField = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && activeEl?.type !== 'checkbox');
+    if (isTextField) return;
     if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     e.preventDefault();
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') {
@@ -540,8 +573,10 @@ function bindEvents(): void {
     sendControl({ type: 'key-down', code: e.code, key: e.key });
   });
   window.addEventListener('keyup', (e) => {
-    const tag = (document.activeElement?.tagName || '').toUpperCase();
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const activeEl = document.activeElement as HTMLInputElement | null;
+    const tag = (activeEl?.tagName || '').toUpperCase();
+    const isTextField = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && activeEl?.type !== 'checkbox');
+    if (isTextField) return;
     if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     e.preventDefault();
     sendControl({ type: 'key-up', code: e.code, key: e.key });

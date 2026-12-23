@@ -525,7 +525,7 @@
                 <div class="sc-title-row">
                   <h3><i data-lucide="monitor" class="ico-sm"></i> 设备与版本信息</h3>
                   <div class="inline-btns">
-                    <span class="status-badge off" id="appVersionBadge">XFreeDesk v0.4.19</span>
+                    <span class="status-badge off" id="appVersionBadge">XFreeDesk v0.4.20</span>
                     <button id="btnCheckUpdate" class="btn-outline-sm">检查更新</button>
                   </div>
                 </div>
@@ -914,6 +914,33 @@
       <div class="modal-actions">
         <button id="btnCancelAddDev" class="btn-outline-sm">取消</button>
         <button id="btnConfirmAddDev" class="btn-primary-sm">保存设备</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 法律协议与隐私政策文档阅读器 -->
+  <div id="docReaderModal" class="modal-backdrop hidden">
+    <div class="doc-reader-card">
+      <div class="doc-reader-head">
+        <div class="doc-reader-title">
+          <div id="docReaderIconBox" class="doc-badge-icon"><i data-lucide="scroll-text" class="ico-md"></i></div>
+          <div>
+            <h3 id="docReaderHeading">XFreeDesk 服务条款</h3>
+            <span>生效日期：2026 年 12 月 23 日 · 跨平台远程桌面协议规范</span>
+          </div>
+        </div>
+        <div class="doc-reader-head-right">
+          <div class="doc-reader-tabs">
+            <button type="button" id="docTabTerms" class="doc-tab active">服务条款</button>
+            <button type="button" id="docTabPrivacy" class="doc-tab">隐私政策</button>
+          </div>
+          <button type="button" id="btnCloseDocReader" class="icon-mini" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+        </div>
+      </div>
+      <div id="docReaderBody" class="doc-reader-body"></div>
+      <div class="doc-reader-foot">
+        <span class="doc-reader-hint">端到端加密通道 · 仅在授权设备间建立会话</span>
+        <button type="button" id="btnAckDocReader" class="btn-primary-sm">已阅读并知悉</button>
       </div>
     </div>
   </div>

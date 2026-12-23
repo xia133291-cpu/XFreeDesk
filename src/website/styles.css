@@ -302,6 +302,10 @@ a { text-decoration: none; color: inherit; }
 .sv-drawer-prog span { display: block; font-weight: 600; margin-bottom: 4px; }
 .sv-bar { height: 4px; background: rgba(0, 122, 255, 0.15); border-radius: 99px; overflow: hidden; }
 .sv-bar i { display: block; height: 100%; background: var(--blue); }
+.direct-ui-stack { margin-top: 44px; display: flex; flex-direction: column; gap: 28px; }
+.direct-ui-win { margin: 0 auto !important; width: 100%; max-width: 1040px; }
+.sv-canvas-tall { min-height: 230px; }
+.direct-files-wrap { padding: 20px; background: #f6f8fb; }
 
 /* 通用区块 */
 .section { padding: 72px 24px; }

@@ -46,6 +46,16 @@ const WIN_VK_MAP: Record<string, number> = {
   Backslash: 0xdc,
   BracketRight: 0xdd,
   Quote: 0xde,
+  NumpadMultiply: 0x6a,
+  NumpadAdd: 0x6b,
+  NumpadSubtract: 0x6d,
+  NumpadDecimal: 0x6e,
+  NumpadDivide: 0x6f,
+  NumLock: 0x90,
+  ScrollLock: 0x91,
+  PrintScreen: 0x2c,
+  Pause: 0x13,
+  ContextMenu: 0x5d,
 };
 
 for (let i = 0; i < 26; i++) {
@@ -172,6 +182,7 @@ public static class NativeInput {
 
     private static string ResolveCursorCss(IntPtr hCur) {
         if (hCur == IntPtr.Zero) return "default";
+        if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32512))) return "default";
         if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32513))) return "text";
         if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32649))) return "pointer";
         if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32514))) return "wait";
@@ -183,7 +194,10 @@ public static class NativeInput {
         if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32645))) return "ns-resize";
         if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32646))) return "move";
         if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32648))) return "not-allowed";
-        return "default";
+        if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32516))) return "default";
+        if (hCur == LoadCursor(IntPtr.Zero, new IntPtr(32651))) return "default";
+        // Custom app cursor (e.g. Excel cell cross / fill-handle): visible in video, hide viewer cursor to prevent double cursor
+        return "none";
     }
 
     private static void SendMouse(int px, int py, uint flags, uint mouseData) {
@@ -197,7 +211,6 @@ public static class NativeInput {
         int absX = (int)Math.Round(((px - vx) * 65535.0) / Math.Max(1, vw - 1));
         int absY = (int)Math.Round(((py - vy) * 65535.0) / Math.Max(1, vh - 1));
 
-        SetCursorPos(px, py);
         INPUT[] inp = new INPUT[1];
         inp[0].type = 0; // INPUT_MOUSE
         inp[0].u.mi.dx = absX;
@@ -229,36 +242,11 @@ public static class NativeInput {
     public static void RunLoop() {
         SetProcessDPIAware();
         loopRunning = true;
-        Thread cursorThread = new Thread(() => {
-            string lastCss = "default";
-            while (loopRunning) {
-                try {
-                    if (cursorHidden) {
-                        var ci = new CURSORINFO();
-                        ci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
-                        if (GetCursorInfo(ref ci) && ci.hCursor != IntPtr.Zero) {
-                            string css = ResolveCursorCss(ci.hCursor);
-                            if (css != lastCss) {
-                                lastCss = css;
-                                Console.Out.WriteLine("CURSOR:" + css);
-                                Console.Out.Flush();
-                            }
-                        }
-                    } else {
-                        lastCss = "default";
-                    }
-                } catch { }
-                Thread.Sleep(40);
-            }
-        });
-        cursorThread.IsBackground = true;
-        cursorThread.Start();
         try {
             string line;
             while ((line = Console.In.ReadLine()) != null) {
                 if (line.Length == 0) continue;
-                if (line == "HC") { HideCursor(); continue; }
-                if (line == "RC") { RestoreCursor(); continue; }
+                if (line == "HC" || line == "RC") { RestoreCursor(); continue; }
                 string[] parts = line.Split('|');
                 if (parts.Length < 2) continue;
                 string cmd = parts[0];
@@ -310,10 +298,15 @@ public static class NativeInput {
 export class InputController {
   private worker: ChildProcess | null = null;
   private bounds: TargetDisplayBounds = { x: 0, y: 0, width: 1920, height: 1080, scaleFactor: 1 };
+  private allBounds = new Map<string, TargetDisplayBounds>();
   public onCursorShape?: (shape: string) => void;
 
   public setTargetBounds(bounds: TargetDisplayBounds): void {
     this.bounds = bounds;
+  }
+
+  public setAllDisplayBounds(map: Map<string, TargetDisplayBounds>): void {
+    this.allBounds = map;
   }
 
   public start(): void {
@@ -386,10 +379,8 @@ while (true) {
     }
   }
 
-  public setCursorHidden(hidden: boolean): void {
-    if (process.platform !== 'win32') return;
-    if (!this.worker || !this.worker.stdin || !this.worker.stdin.writable) return;
-    this.worker.stdin.write(hidden ? 'HC\n' : 'RC\n');
+  public setCursorHidden(_hidden: boolean): void {
+    // Native host cursor mode: keep host cursor visible at all times
   }
 
   public stop(): void {
@@ -421,26 +412,28 @@ while (true) {
     const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
     if (process.platform === 'win32') {
-      const toWinCoords = (xNorm: number, yNorm: number) => {
-        const px = Math.round((this.bounds.x + clamp(xNorm) * this.bounds.width) * this.bounds.scaleFactor);
-        const py = Math.round((this.bounds.y + clamp(yNorm) * this.bounds.height) * this.bounds.scaleFactor);
+      const resolveBounds = (displayId?: string) => (displayId && this.allBounds.get(displayId)) || this.bounds;
+      const toWinCoords = (xNorm: number, yNorm: number, displayId?: string) => {
+        const b = resolveBounds(displayId);
+        const px = Math.round(b.x + clamp(xNorm) * Math.max(1, b.width - 1));
+        const py = Math.round(b.y + clamp(yNorm) * Math.max(1, b.height - 1));
         return { px, py };
       };
 
       switch (event.type) {
         case 'mouse-move': {
-          const { px, py } = toWinCoords(event.xNorm, event.yNorm);
+          const { px, py } = toWinCoords(event.xNorm, event.yNorm, event.displayId);
           this.worker.stdin.write(`M|${px}|${py}\n`);
           break;
         }
         case 'mouse-down': {
-          const { px, py } = toWinCoords(event.xNorm, event.yNorm);
+          const { px, py } = toWinCoords(event.xNorm, event.yNorm, event.displayId);
           const flag = event.button === 'right' ? 0x0008 : event.button === 'middle' ? 0x0020 : 0x0002;
           this.worker.stdin.write(`MD|${px}|${py}|${flag}\n`);
           break;
         }
         case 'mouse-up': {
-          const { px, py } = toWinCoords(event.xNorm, event.yNorm);
+          const { px, py } = toWinCoords(event.xNorm, event.yNorm, event.displayId);
           const flag = event.button === 'right' ? 0x0010 : event.button === 'middle' ? 0x0040 : 0x0004;
           this.worker.stdin.write(`MU|${px}|${py}|${flag}\n`);
           break;
@@ -476,19 +469,23 @@ while (true) {
     }
 
     if (process.platform === 'darwin') {
-      const toMacCoords = (xNorm: number, yNorm: number) => ({
-        px: this.bounds.x + clamp(xNorm) * this.bounds.width,
-        py: this.bounds.y + clamp(yNorm) * this.bounds.height,
-      });
+      const resolveBounds = (displayId?: string) => (displayId && this.allBounds.get(displayId)) || this.bounds;
+      const toMacCoords = (xNorm: number, yNorm: number, displayId?: string) => {
+        const b = resolveBounds(displayId);
+        return {
+          px: b.x + clamp(xNorm) * b.width,
+          py: b.y + clamp(yNorm) * b.height,
+        };
+      };
 
       switch (event.type) {
         case 'mouse-move': {
-          const { px, py } = toMacCoords(event.xNorm, event.yNorm);
+          const { px, py } = toMacCoords(event.xNorm, event.yNorm, event.displayId);
           this.worker.stdin.write(`M|${px}|${py}\n`);
           break;
         }
         case 'mouse-down': {
-          const { px, py } = toMacCoords(event.xNorm, event.yNorm);
+          const { px, py } = toMacCoords(event.xNorm, event.yNorm, event.displayId);
           // kCGEventLeftMouseDown=1, Right=3, Other=25
           const evType = event.button === 'right' ? 3 : event.button === 'middle' ? 25 : 1;
           const btn = event.button === 'right' ? 1 : event.button === 'middle' ? 2 : 0;
@@ -496,7 +493,7 @@ while (true) {
           break;
         }
         case 'mouse-up': {
-          const { px, py } = toMacCoords(event.xNorm, event.yNorm);
+          const { px, py } = toMacCoords(event.xNorm, event.yNorm, event.displayId);
           const evType = event.button === 'right' ? 4 : event.button === 'middle' ? 26 : 2;
           const btn = event.button === 'right' ? 1 : event.button === 'middle' ? 2 : 0;
           this.worker.stdin.write(`MU|${px}|${py}|${evType}|${btn}\n`);

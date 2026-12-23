@@ -77,6 +77,14 @@
       <button id="tbDisconnect" class="dock-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 结束会话</button>
     </div>
 
+    <div id="displayBar" class="session-display-bar hidden">
+      <div id="displayTabs" class="display-tabs"></div>
+      <div class="display-bar-actions">
+        <button id="btnSplitScreen" class="dock-btn" title="同屏分栏同时浏览控制所有扩展屏"><i data-lucide="columns-2" class="ico-xs"></i> 分屏浏览</button>
+        <button id="btnMultiWindow" class="dock-btn" title="为扩展屏打开独立窗口"><i data-lucide="app-window" class="ico-xs"></i> 多窗口浏览</button>
+      </div>
+    </div>
+
     <div id="stageContainer" class="stage-container fit-mode">
       <div id="sessionLoadingMask" class="session-loading-mask">
         <div class="progress-ring spinning">
@@ -86,6 +94,7 @@
         <span>等待远端首帧渲染中</span>
       </div>
       <video id="remoteVideo" autoplay playsinline muted tabindex="0"></video>
+      <div id="splitStage" class="split-stage hidden"></div>
     </div>
 
     <div id="fileDrawer" class="session-file-drawer hidden">

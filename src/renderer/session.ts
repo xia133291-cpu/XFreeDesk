@@ -510,96 +510,353 @@ function setupFileChannel(ch: RTCDataChannel): void {
   };
 }
 
+let activeDisplaySrcId = '';
+let remoteDisplays: Array<{ id: string; displayId?: string; name: string; res: string }> = [];
+let splitScreenMode = false;
+let multiWindowPending = false;
+const streamToSysDisplayId = new Map<string, string>();
+const sysDisplayStreams = new Map<string, MediaStream>();
+const popoutWindows = new Map<string, Window>();
+
+function getNormalizedCoordsForVideo(video: HTMLVideoElement, e: MouseEvent): { xNorm: number; yNorm: number } | null {
+  if (!video.videoWidth || !video.videoHeight) return null;
+  const rect = video.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const fitObj = getComputedStyle(video).objectFit;
+  let renderW = rect.width, renderH = rect.height, offsetX = 0, offsetY = 0;
+  if (fitObj === 'contain') {
+    const videoAspect = video.videoWidth / video.videoHeight;
+    const elemAspect = rect.width / rect.height;
+    if (elemAspect > videoAspect) {
+      renderW = rect.height * videoAspect;
+      offsetX = (rect.width - renderW) / 2;
+    } else {
+      renderH = rect.width / videoAspect;
+      offsetY = (rect.height - renderH) / 2;
+    }
+  }
+  const x = (e.clientX - rect.left - offsetX) / renderW;
+  const y = (e.clientY - rect.top - offsetY) / renderH;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { xNorm: x, yNorm: y };
+}
+
+function applyViewerCursorMode(): void {
+  const controlOn = $<HTMLInputElement>('tbEnableControl').checked;
+  const cursorVal = controlOn ? 'none' : 'default';
+  $<HTMLVideoElement>('remoteVideo').style.cursor = cursorVal;
+  for (const v of Array.from(document.querySelectorAll('#splitStage video'))) {
+    (v as HTMLVideoElement).style.cursor = cursorVal;
+  }
+  for (const w of popoutWindows.values()) {
+    if (!w.closed) {
+      const pv = w.document.getElementById('popVideo') as HTMLVideoElement | null;
+      if (pv) pv.style.cursor = cursorVal;
+    }
+  }
+}
+
+function bindVideoSurfaceEvents(videoEl: HTMLVideoElement, getSysDisplayId: () => string | undefined): void {
+  let lastMove = 0;
+  let lastNormX = -1;
+  let lastNormY = -1;
+  videoEl.style.cursor = $<HTMLInputElement>('tbEnableControl').checked ? 'none' : 'default';
+  videoEl.addEventListener('mousemove', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    const now = performance.now();
+    if (now - lastMove < 8) return;
+    const c = getNormalizedCoordsForVideo(videoEl, e);
+    if (!c) return;
+    if (Math.abs(c.xNorm - lastNormX) < 0.0001 && Math.abs(c.yNorm - lastNormY) < 0.0001) return;
+    lastMove = now;
+    lastNormX = c.xNorm;
+    lastNormY = c.yNorm;
+    const displayId = getSysDisplayId();
+    const payload = JSON.stringify({ type: 'mouse-move', ...c, ...(displayId ? { displayId } : {}) });
+    if (mouseChannel && mouseChannel.readyState === 'open') mouseChannel.send(payload);
+    else if (controlChannel && controlChannel.readyState === 'open') controlChannel.send(payload);
+  });
+  videoEl.addEventListener('mouseenter', () => {
+    void syncLocalClipboardFilesToRemote();
+  });
+  videoEl.addEventListener('mousedown', (e) => {
+    videoEl.focus();
+    const c = getNormalizedCoordsForVideo(videoEl, e);
+    if (!c) return;
+    const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+    if (btn === 'right') {
+      void syncLocalClipboardFilesToRemote();
+    }
+    const displayId = getSysDisplayId();
+    sendControl({ type: 'mouse-down', button: btn, ...c, ...(displayId ? { displayId } : {}) });
+  });
+  videoEl.addEventListener('mouseup', (e) => {
+    const c = getNormalizedCoordsForVideo(videoEl, e);
+    if (!c) return;
+    const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+    const displayId = getSysDisplayId();
+    sendControl({ type: 'mouse-up', button: btn, ...c, ...(displayId ? { displayId } : {}) });
+  });
+  videoEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  videoEl.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const displayId = getSysDisplayId();
+    sendControl({ type: 'mouse-wheel', deltaX: e.deltaX, deltaY: e.deltaY, ...(displayId ? { displayId } : {}) });
+  });
+}
+
+function openDisplayPopoutWindow(disp: { id: string; displayId?: string; name: string; res: string }): void {
+  const sysId = disp.displayId || disp.id;
+  const existing = popoutWindows.get(sysId);
+  if (existing && !existing.closed) {
+    existing.focus();
+    return;
+  }
+  const win = window.open('', `xfreedesk-disp-${sysId}`, 'width=1200,height=740');
+  if (!win) {
+    showToast('无法打开独立窗口，请检查弹窗拦截设置', 'error');
+    return;
+  }
+  win.document.title = `${config?.hostName || '远程设备'} - ${disp.name} (${disp.res})`;
+  win.document.body.style.cssText = 'margin:0;background:#000;overflow:hidden;display:flex;flex-direction:column;height:100vh;font-family:system-ui,sans-serif;';
+  win.document.body.innerHTML = `
+    <div style="padding:6px 12px;background:#141820;color:#e2e8f0;font-size:12px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.08);">
+      <span>${disp.name} · ${disp.res}</span>
+      <span style="color:#34c759;">独立窗口控制中</span>
+    </div>
+    <video id="popVideo" autoplay playsinline muted tabindex="0" style="width:100%;flex:1;min-height:0;object-fit:contain;background:#000;outline:none;"></video>
+  `;
+  const v = win.document.getElementById('popVideo') as HTMLVideoElement;
+  const stream = sysDisplayStreams.get(sysId);
+  if (stream) {
+    v.srcObject = stream;
+    v.play().catch(() => {});
+  }
+  bindVideoSurfaceEvents(v, () => sysId);
+  win.addEventListener('keydown', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    e.preventDefault();
+    sendControl({ type: 'key-down', code: e.code, key: e.key });
+  });
+  win.addEventListener('keyup', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    e.preventDefault();
+    sendControl({ type: 'key-up', code: e.code, key: e.key });
+  });
+  win.addEventListener('beforeunload', () => {
+    popoutWindows.delete(sysId);
+  });
+  popoutWindows.set(sysId, win);
+}
+
+function renderSplitTiles(): void {
+  const splitEl = $('splitStage');
+  const mainVideo = $<HTMLVideoElement>('remoteVideo');
+  if (!splitScreenMode || remoteDisplays.length <= 1) {
+    splitEl.classList.add('hidden');
+    mainVideo.classList.remove('hidden');
+    $('btnSplitScreen').classList.remove('active');
+    return;
+  }
+  mainVideo.classList.add('hidden');
+  splitEl.classList.remove('hidden');
+  $('btnSplitScreen').classList.add('active');
+  splitEl.innerHTML = '';
+  for (const disp of remoteDisplays) {
+    const sysId = disp.displayId || disp.id;
+    const tile = document.createElement('div');
+    tile.className = 'split-tile';
+    tile.innerHTML = `
+      <div class="split-tile-head">
+        <span>${disp.name} (${disp.res})</span>
+        <button type="button" class="split-tile-pop">独立窗口</button>
+      </div>
+      <video autoplay playsinline muted tabindex="0"></video>
+    `;
+    const v = tile.querySelector('video') as HTMLVideoElement;
+    const st = sysDisplayStreams.get(sysId);
+    if (st) {
+      v.srcObject = st;
+      v.play().catch(() => {});
+    }
+    bindVideoSurfaceEvents(v, () => sysId);
+    (tile.querySelector('.split-tile-pop') as HTMLButtonElement).onclick = () => openDisplayPopoutWindow(disp);
+    splitEl.appendChild(tile);
+  }
+}
+
+function renderDisplayBar(): void {
+  const bar = $('displayBar');
+  const tabs = $('displayTabs');
+  if (remoteDisplays.length <= 1) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+  tabs.innerHTML = '';
+  for (const disp of remoteDisplays) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `display-tab ${!splitScreenMode && activeDisplaySrcId === disp.id ? 'active' : ''}`;
+    btn.textContent = `${disp.name} (${disp.res})`;
+    btn.onclick = () => {
+      if (splitScreenMode) {
+        splitScreenMode = false;
+        sendSessionCommand({ type: 'multi-stream-mode', enabled: false });
+        renderSplitTiles();
+      }
+      if (activeDisplaySrcId !== disp.id) {
+        activeDisplaySrcId = disp.id;
+        $<HTMLSelectElement>('tbDisplaySelect').value = disp.id;
+        sendSessionCommand({ type: 'switch-display', displayId: disp.id });
+      }
+      renderDisplayBar();
+    };
+    tabs.appendChild(btn);
+  }
+}
+
 async function handleOffer(sdp: string): Promise<void> {
   if (!config) return;
-  if (viewerPc) viewerPc.close();
-  pendingIce = [];
-
-  viewerPc = new RTCPeerConnection({ iceServers: getIceServers(), iceCandidatePoolSize: 4 });
-  viewerPc.ondatachannel = (ev) => {
-    if (ev.channel.label === 'remote-control') {
-      controlChannel = ev.channel;
-      ev.channel.onopen = () => {
-        const preset = ($<HTMLSelectElement>('tbQualitySelect').value || config?.quality || 'native-ultra') as QualityPresetId;
-        sendSessionCommand({ type: 'quality-change', preset });
-      };
-      ev.channel.onmessage = (m) => {
-        const msg = JSON.parse(m.data);
-        if (msg.type === 'cursor-shape') {
-          $<HTMLVideoElement>('remoteVideo').style.cursor = msg.shape || 'default';
-        } else if (msg.type === 'privacy-screen-state') {
-          syncPrivacyButtonUi(Boolean(msg.enabled));
-        } else if (msg.type === 'displays-info') {
-          const sel = $<HTMLSelectElement>('tbDisplaySelect');
-          if (msg.displays.length > 1) {
-            sel.innerHTML = msg.displays.map((d: any) => `<option value="${d.id}">${d.name} (${d.res})</option>`).join('');
-            sel.value = msg.activeId;
-            sel.classList.remove('hidden');
-          } else {
-            sel.classList.add('hidden');
+  const isRenegotiation = Boolean(viewerPc && viewerPc.connectionState !== 'closed' && viewerPc.signalingState !== 'closed');
+  if (!isRenegotiation) {
+    if (viewerPc) viewerPc.close();
+    pendingIce = [];
+    viewerPc = new RTCPeerConnection({ iceServers: getIceServers(), iceCandidatePoolSize: 4 });
+    viewerPc.ondatachannel = (ev) => {
+      if (ev.channel.label === 'remote-control') {
+        controlChannel = ev.channel;
+        ev.channel.onopen = () => {
+          const preset = ($<HTMLSelectElement>('tbQualitySelect').value || config?.quality || 'native-ultra') as QualityPresetId;
+          sendSessionCommand({ type: 'quality-change', preset });
+        };
+        ev.channel.onmessage = (m) => {
+          const msg = JSON.parse(m.data);
+          if (msg.type === 'cursor-shape') {
+            applyViewerCursorMode();
+          } else if (msg.type === 'privacy-screen-state') {
+            syncPrivacyButtonUi(Boolean(msg.enabled));
+          } else if (msg.type === 'display-streams' && Array.isArray(msg.map)) {
+            streamToSysDisplayId.clear();
+            for (const item of msg.map) {
+              if (item.streamId && item.displayId) {
+                streamToSysDisplayId.set(item.streamId, item.displayId);
+              }
+            }
+            if (viewerPc) {
+              for (const r of viewerPc.getReceivers()) {
+                if (r.track?.kind === 'video') {
+                  for (const [sid, did] of streamToSysDisplayId.entries()) {
+                    const matched = sysDisplayStreams.get(sid);
+                    if (matched) sysDisplayStreams.set(did, matched);
+                  }
+                }
+              }
+            }
+          } else if (msg.type === 'displays-info') {
+            remoteDisplays = Array.isArray(msg.displays) ? msg.displays : [];
+            activeDisplaySrcId = msg.activeId || '';
+            const sel = $<HTMLSelectElement>('tbDisplaySelect');
+            if (remoteDisplays.length > 1) {
+              sel.innerHTML = remoteDisplays.map((d) => `<option value="${d.id}">${d.name} (${d.res})</option>`).join('');
+              sel.value = activeDisplaySrcId;
+              sel.classList.remove('hidden');
+            } else {
+              sel.classList.add('hidden');
+            }
+            renderDisplayBar();
           }
+        };
+      } else if (ev.channel.label === 'mouse-move') {
+        mouseChannel = ev.channel;
+      } else if (ev.channel.label === 'file-transfer') {
+        setupFileChannel(ev.channel);
+      } else if (ev.channel.label.startsWith('file-data-')) {
+        registerFileDataLane(ev.channel);
+      }
+    };
+
+    viewerPc.onicecandidate = (ev) => {
+      if (ev.candidate && config) {
+        window.remoteApi.sendFromSessionWindow({
+          type: 'ice-candidate',
+          targetDeviceId: config.hostId,
+          fromDeviceId: config.deviceId,
+          candidate: ev.candidate.toJSON(),
+        });
+      }
+    };
+
+    viewerPc.ontrack = (ev) => {
+      try {
+        if ('playoutDelayHint' in ev.receiver) {
+          (ev.receiver as any).playoutDelayHint = 0;
         }
-      };
-    } else if (ev.channel.label === 'mouse-move') {
-      mouseChannel = ev.channel;
-    } else if (ev.channel.label === 'file-transfer') {
-      setupFileChannel(ev.channel);
-    } else if (ev.channel.label.startsWith('file-data-')) {
-      registerFileDataLane(ev.channel);
-    }
-  };
-
-  viewerPc.onicecandidate = (ev) => {
-    if (ev.candidate && config) {
-      window.remoteApi.sendFromSessionWindow({
-        type: 'ice-candidate',
-        targetDeviceId: config.hostId,
-        fromDeviceId: config.deviceId,
-        candidate: ev.candidate.toJSON(),
-      });
-    }
-  };
-
-  viewerPc.ontrack = (ev) => {
-    try {
-      if ('playoutDelayHint' in ev.receiver) {
-        (ev.receiver as any).playoutDelayHint = 0;
+        if ('jitterBufferTarget' in ev.receiver) {
+          (ev.receiver as any).jitterBufferTarget = 0;
+        }
+      } catch {
+        // ignore unsupported jitter buffer hints
       }
-      if ('jitterBufferTarget' in ev.receiver) {
-        (ev.receiver as any).jitterBufferTarget = 0;
+      const stream = ev.streams[0];
+      if (!stream) return;
+      const mappedSysId = streamToSysDisplayId.get(stream.id);
+      if (mappedSysId) {
+        sysDisplayStreams.set(mappedSysId, stream);
+        const pop = popoutWindows.get(mappedSysId);
+        if (pop && !pop.closed) {
+          const pv = pop.document.getElementById('popVideo') as HTMLVideoElement | null;
+          if (pv) { pv.srcObject = stream; pv.play().catch(() => {}); }
+        }
+      } else {
+        sysDisplayStreams.set(stream.id, stream);
+        const activeDisp = remoteDisplays.find((d) => d.id === activeDisplaySrcId);
+        if (activeDisp) {
+          sysDisplayStreams.set(activeDisp.displayId || activeDisp.id, stream);
+        }
       }
-    } catch {
-      // ignore unsupported jitter buffer hints
-    }
-    const video = $<HTMLVideoElement>('remoteVideo');
-    video.srcObject = ev.streams[0];
-    video.muted = !$<HTMLInputElement>('tbAudioToggle').checked;
-    video.style.cursor = 'default';
-    const hideMask = () => $('sessionLoadingMask').classList.add('hidden');
-    video.onloadeddata = hideMask;
-    video.onplaying = hideMask;
-    if (video.readyState >= 2 || video.videoWidth > 0) hideMask();
-    video.play().catch(() => {});
-    video.focus();
-  };
 
-  viewerPc.onconnectionstatechange = () => {
-    if (!viewerPc) return;
-    if (viewerPc.connectionState === 'connected') {
-      startSessionTimers();
-    } else if (viewerPc.connectionState === 'failed' || viewerPc.connectionState === 'closed') {
-      endSessionAndClose();
-    }
-  };
+      const video = $<HTMLVideoElement>('remoteVideo');
+      if (!video.srcObject || !splitScreenMode) {
+        if (!mappedSysId || mappedSysId === (remoteDisplays.find((d) => d.id === activeDisplaySrcId)?.displayId || mappedSysId)) {
+          video.srcObject = stream;
+          video.muted = !$<HTMLInputElement>('tbAudioToggle').checked;
+          applyViewerCursorMode();
+          const hideMask = () => $('sessionLoadingMask').classList.add('hidden');
+          video.onloadeddata = hideMask;
+          video.onplaying = hideMask;
+          if (video.readyState >= 2 || video.videoWidth > 0) hideMask();
+          video.play().catch(() => {});
+          video.focus();
+        }
+      }
+      if (splitScreenMode) renderSplitTiles();
+      if (multiWindowPending) {
+        multiWindowPending = false;
+        for (const d of remoteDisplays) {
+          if (d.id !== activeDisplaySrcId) openDisplayPopoutWindow(d);
+        }
+      }
+    };
 
-  await viewerPc.setRemoteDescription({ type: 'offer', sdp });
+    viewerPc.onconnectionstatechange = () => {
+      if (!viewerPc) return;
+      if (viewerPc.connectionState === 'connected') {
+        startSessionTimers();
+      } else if (viewerPc.connectionState === 'failed' || viewerPc.connectionState === 'closed') {
+        endSessionAndClose();
+      }
+    };
+  }
+
+  await viewerPc!.setRemoteDescription({ type: 'offer', sdp });
   while (pendingIce.length > 0) {
     const cand = pendingIce.shift()!;
-    try { await viewerPc.addIceCandidate(cand); } catch { /* ignore */ }
+    try { await viewerPc!.addIceCandidate(cand); } catch { /* ignore */ }
   }
-  const answer = await viewerPc.createAnswer();
+  const answer = await viewerPc!.createAnswer();
   const tunedAns = optimizeMediaSdp(answer.sdp || '');
-  await viewerPc.setLocalDescription({ type: 'answer', sdp: tunedAns });
+  await viewerPc!.setLocalDescription({ type: 'answer', sdp: tunedAns });
   window.remoteApi.sendFromSessionWindow({
     type: 'answer',
     targetDeviceId: config.hostId,
@@ -675,6 +932,10 @@ function endSessionAndClose(): void {
       });
     }
   }
+  for (const w of popoutWindows.values()) {
+    try { if (!w.closed) w.close(); } catch { /* ignore */ }
+  }
+  popoutWindows.clear();
   if (controlChannel) { controlChannel.close(); controlChannel = null; }
   if (mouseChannel) { mouseChannel.close(); mouseChannel = null; }
   if (fileChannel) { fileChannel.close(); fileChannel = null; }
@@ -725,6 +986,7 @@ function bindEvents(): void {
 
   $<HTMLInputElement>('tbEnableControl').onchange = (e) => {
     $('stageContainer').classList.toggle('control-active', (e.target as HTMLInputElement).checked);
+    applyViewerCursorMode();
   };
   $<HTMLInputElement>('tbPixelPerfect').onchange = (e) => {
     const checked = (e.target as HTMLInputElement).checked;
@@ -751,7 +1013,31 @@ function bindEvents(): void {
   };
   $<HTMLSelectElement>('tbDisplaySelect').onchange = (e) => {
     const displayId = (e.target as HTMLSelectElement).value;
-    if (displayId) sendSessionCommand({ type: 'switch-display', displayId });
+    if (displayId) {
+      activeDisplaySrcId = displayId;
+      sendSessionCommand({ type: 'switch-display', displayId });
+      renderDisplayBar();
+    }
+  };
+  $('btnSplitScreen').onclick = () => {
+    if (remoteDisplays.length <= 1) return;
+    splitScreenMode = !splitScreenMode;
+    sendSessionCommand({ type: 'multi-stream-mode', enabled: splitScreenMode });
+    renderDisplayBar();
+    renderSplitTiles();
+  };
+  $('btnMultiWindow').onclick = () => {
+    if (remoteDisplays.length <= 1) return;
+    const hasAll = remoteDisplays.every((d) => sysDisplayStreams.has(d.displayId || d.id));
+    if (!hasAll) {
+      multiWindowPending = true;
+      sendSessionCommand({ type: 'multi-stream-mode', enabled: true });
+      showToast('正在开启扩展屏独立窗口...', 'info');
+      return;
+    }
+    for (const d of remoteDisplays) {
+      if (d.id !== activeDisplaySrcId) openDisplayPopoutWindow(d);
+    }
   };
   $<HTMLSelectElement>('tbQualitySelect').onchange = (e) => {
     sendSessionCommand({ type: 'quality-change', preset: (e.target as HTMLSelectElement).value as QualityPresetId });
@@ -824,49 +1110,12 @@ function bindEvents(): void {
   };
 
   const video = $<HTMLVideoElement>('remoteVideo');
-  let lastMove = 0;
-  let lastNormX = -1;
-  let lastNormY = -1;
-  video.addEventListener('mousemove', (e) => {
-    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
-    const now = performance.now();
-    if (now - lastMove < 16) return;
-    const c = getNormalizedVideoCoords(e);
-    if (!c) return;
-    if (Math.abs(c.xNorm - lastNormX) < 0.0004 && Math.abs(c.yNorm - lastNormY) < 0.0004) return;
-    lastMove = now;
-    lastNormX = c.xNorm;
-    lastNormY = c.yNorm;
-    const payload = JSON.stringify({ type: 'mouse-move', ...c });
-    if (mouseChannel && mouseChannel.readyState === 'open') mouseChannel.send(payload);
-    else if (controlChannel && controlChannel.readyState === 'open') controlChannel.send(payload);
+  bindVideoSurfaceEvents(video, () => {
+    const d = remoteDisplays.find((x) => x.id === activeDisplaySrcId);
+    return d?.displayId || d?.id || undefined;
   });
   window.addEventListener('focus', () => {
     void syncLocalClipboardFilesToRemote();
-  });
-  video.addEventListener('mouseenter', () => {
-    void syncLocalClipboardFilesToRemote();
-  });
-  video.addEventListener('mousedown', (e) => {
-    video.focus();
-    const c = getNormalizedVideoCoords(e);
-    if (!c) return;
-    const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
-    if (btn === 'right') {
-      void syncLocalClipboardFilesToRemote();
-    }
-    sendControl({ type: 'mouse-down', button: btn, ...c });
-  });
-  video.addEventListener('mouseup', (e) => {
-    const c = getNormalizedVideoCoords(e);
-    if (!c) return;
-    const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
-    sendControl({ type: 'mouse-up', button: btn, ...c });
-  });
-  video.addEventListener('contextmenu', (e) => e.preventDefault());
-  video.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    sendControl({ type: 'mouse-wheel', deltaX: e.deltaX, deltaY: e.deltaY });
   });
   window.addEventListener('keydown', async (e) => {
     const activeEl = document.activeElement as HTMLInputElement | null;

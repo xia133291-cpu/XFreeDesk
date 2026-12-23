@@ -677,9 +677,9 @@ ipcMain.handle('start-native-capture', async (_ev, opts: { displayId: string; ma
 
   const displays = screen.getAllDisplays();
   const target = displays.find((d) => String(d.id) === opts.displayId) || screen.getPrimaryDisplay();
-  const scale = target.scaleFactor || 1;
-  const monX = Math.round(target.bounds.x * scale);
-  const monY = Math.round(target.bounds.y * scale);
+  const physRect = screen.dipToScreenRect(null, target.bounds);
+  const monX = physRect.x;
+  const monY = physRect.y;
   const port = 19500 + Math.floor(Math.random() * 400);
 
   return new Promise((resolve) => {
@@ -724,14 +724,20 @@ ipcMain.handle('stop-native-capture', () => {
 
 ipcMain.handle('input-start', (_event, displayId: string) => {
   const displays = screen.getAllDisplays();
+  const toBounds = (d: Electron.Display) => {
+    if (process.platform === 'win32') {
+      const r = screen.dipToScreenRect(null, d.bounds);
+      return { x: r.x, y: r.y, width: r.width, height: r.height, scaleFactor: 1 };
+    }
+    return { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height, scaleFactor: d.scaleFactor || 1 };
+  };
+  const allMap = new Map<string, { x: number; y: number; width: number; height: number; scaleFactor: number }>();
+  for (const d of displays) {
+    allMap.set(String(d.id), toBounds(d));
+  }
+  inputController.setAllDisplayBounds(allMap);
   const target = displays.find((d) => String(d.id) === displayId) || screen.getPrimaryDisplay();
-  inputController.setTargetBounds({
-    x: target.bounds.x,
-    y: target.bounds.y,
-    width: target.bounds.width,
-    height: target.bounds.height,
-    scaleFactor: target.scaleFactor || 1,
-  });
+  inputController.setTargetBounds(toBounds(target));
   inputController.start();
   inputController.setCursorHidden(true);
 });

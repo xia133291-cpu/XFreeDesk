@@ -94,7 +94,7 @@ const PRESETS: Record<
   QualityPresetId,
   { maxBitrateKbps: number; maxFramerate: number; preferredCodec: 'VP9' | 'H264'; scaleDown: number; degradation: RTCDegradationPreference }
 > = {
-  'native-ultra': { maxBitrateKbps: 150000, maxFramerate: 60, preferredCodec: 'VP9', scaleDown: 1.0, degradation: 'maintain-resolution' },
+  'native-ultra': { maxBitrateKbps: 150000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-framerate' },
   'balanced-60': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
   'crisp-30': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
   'smooth-low': { maxBitrateKbps: 12000, maxFramerate: 30, preferredCodec: 'H264', scaleDown: 1.5, degradation: 'maintain-framerate' },
@@ -133,6 +133,7 @@ let pendingConnectQuality: QualityPresetId = 'native-ultra';
 let hostPc: RTCPeerConnection | null = null;
 let hostStream: MediaStream | null = null;
 let hostVideoSender: RTCRtpSender | null = null;
+const extraHostSenders: Array<{ displayId: string; sender: RTCRtpSender; stream: MediaStream }> = [];
 let hostControlChannel: RTCDataChannel | null = null;
 let nativeCaptureWs: WebSocket | null = null;
 let activeViewerId: string | null = null;
@@ -516,6 +517,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.23', date: '12-23', notes: '切换为原生鼠标控制模式（被控端可见鼠标，彻底消除 Excel 等应用双光标）、多屏混合 DPI 物理坐标精准映射、支持扩展屏多标签页切换/分屏浏览/独立多窗口控制、超清画质改用硬件低延迟 H264 与 120Hz 鼠标采样。' },
   { version: 'v0.4.22', date: '12-23', notes: '升级 4 通道并行 WebRTC 文件传输与零拷贝分片加速、新增实时传输速率与文件大小显示、支持多选文件与文件夹传输并保存至指定目标目录、支持勾选删除本机/远程文件、修复文件列表点击卡顿与传输队列排版问题。' },
   { version: 'v0.4.21', date: '12-23', notes: '新增隐私屏保护与自定义隐私画面、超清画质升级至 150Mbps 与 AV1/VP9 优先、重构四档画质与智能自适应逻辑、连接界面默认选中超清画质、升级端到端加密与帮助中心阅读弹窗。' },
   { version: 'v0.4.20', date: '12-23', notes: '优化大文件 P2P 分片流控防止传输卡顿、增强剪贴板文件识别与复制粘贴直传、升级《服务条款》与《隐私政策》文档阅读器。' },
@@ -1293,12 +1295,25 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
             activeId: activeHostDisplayId || display.id,
             displays: displays.map((d) => ({
               id: d.id,
+              displayId: d.displayId,
               name: d.name,
               res: `${d.physicalWidth}×${d.physicalHeight}`,
             })),
           })
         );
         ch.send(JSON.stringify({ type: 'privacy-screen-state', enabled: Boolean(settings.enablePrivacyScreen) }));
+        if (hostStream) {
+          const toSysId = (srcId: string) => displays.find((x) => x.id === srcId)?.displayId || srcId;
+          ch.send(
+            JSON.stringify({
+              type: 'display-streams',
+              map: [
+                { streamId: hostStream.id, displayId: toSysId(activeHostDisplayId || display.id) },
+                ...extraHostSenders.map((x) => ({ streamId: x.stream.id, displayId: toSysId(x.displayId) })),
+              ],
+            })
+          );
+        }
       };
       ch.onmessage = async (m) => {
         const parsed = JSON.parse(m.data) as RemoteInputEvent;
@@ -1320,13 +1335,75 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
         if (parsed.type === 'switch-display' && hostVideoSender) {
           const nextDisp = displays.find((d) => d.id === parsed.displayId);
           if (!nextDisp) return;
+          const oldStream = hostStream;
           const nextStream = await captureDisplayStream(nextDisp, preset.maxFramerate);
           const nextTrack = nextStream.getVideoTracks()[0];
           if (nextTrack) {
             if ('contentHint' in nextTrack) nextTrack.contentHint = 'detail';
             await hostVideoSender.replaceTrack(nextTrack);
+            hostStream = nextStream;
             activeHostDisplayId = nextDisp.id;
+            if (oldStream) {
+              for (const t of oldStream.getTracks()) t.stop();
+            }
             await window.remoteApi.startInputController(nextDisp.displayId);
+            const toSysId = (srcId: string) => displays.find((x) => x.id === srcId)?.displayId || srcId;
+            ch.send(
+              JSON.stringify({
+                type: 'display-streams',
+                map: [
+                  { streamId: nextStream.id, displayId: toSysId(nextDisp.id) },
+                  ...extraHostSenders.map((x) => ({ streamId: x.stream.id, displayId: toSysId(x.displayId) })),
+                ],
+              })
+            );
+          }
+          return;
+        }
+        if (parsed.type === 'multi-stream-mode' && hostPc && activeViewerId) {
+          if (parsed.enabled) {
+            for (const d of displays) {
+              if (d.id === activeHostDisplayId) continue;
+              if (extraHostSenders.some((x) => x.displayId === d.id)) continue;
+              try {
+                const st = await captureDisplayStream(d, Math.min(preset.maxFramerate, 30));
+                const tr = st.getVideoTracks()[0];
+                if (tr) {
+                  if ('contentHint' in tr) tr.contentHint = 'detail';
+                  const sender = hostPc.addTrack(tr, st);
+                  extraHostSenders.push({ displayId: d.id, sender, stream: st });
+                }
+              } catch {
+                // ignore unreachable display
+              }
+            }
+          } else {
+            while (extraHostSenders.length > 0) {
+              const item = extraHostSenders.pop()!;
+              try { hostPc.removeTrack(item.sender); } catch { /* ignore */ }
+              for (const t of item.stream.getTracks()) t.stop();
+            }
+          }
+          if (hostStream) {
+            const toSysId = (srcId: string) => displays.find((x) => x.id === srcId)?.displayId || srcId;
+            ch.send(
+              JSON.stringify({
+                type: 'display-streams',
+                map: [
+                  { streamId: hostStream.id, displayId: toSysId(activeHostDisplayId || display.id) },
+                  ...extraHostSenders.map((x) => ({ streamId: x.stream.id, displayId: toSysId(x.displayId) })),
+                ],
+              })
+            );
+          }
+          try {
+            preferCodec(hostPc, preset.preferredCodec);
+            const offer = await hostPc.createOffer();
+            const tunedOffer = optimizeOpusSdp(offer.sdp || '');
+            await hostPc.setLocalDescription({ type: 'offer', sdp: tunedOffer });
+            sendSignal({ type: 'offer', targetDeviceId: activeViewerId, fromDeviceId: settings.deviceId, sdp: tunedOffer });
+          } catch {
+            // ignore renegotiation error
           }
           return;
         }
@@ -1451,6 +1528,10 @@ async function cleanupHostSession(): Promise<void> {
   window.remoteApi.stopNativeCapture().catch(() => {});
   window.remoteApi.hidePrivacyScreen().catch(() => {});
   if (hostPc) { hostPc.close(); hostPc = null; }
+  while (extraHostSenders.length > 0) {
+    const item = extraHostSenders.pop()!;
+    for (const t of item.stream.getTracks()) t.stop();
+  }
   if (hostStream) { for (const t of hostStream.getTracks()) t.stop(); hostStream = null; }
   hostVideoSender = null;
   hostControlChannel = null;

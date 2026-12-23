@@ -16,7 +16,7 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
     shortLabel: '超清',
     maxBitrateKbps: 150000,
     maxFramerate: 60,
-    preferredCodec: 'VP9',
+    preferredCodec: 'H264',
   },
   'balanced-60': {
     id: 'balanced-60',
@@ -185,15 +185,17 @@ export type SignalingMessage =
   | { type: 'error'; message: string };
 
 export type RemoteInputEvent =
-  | { type: 'mouse-move'; xNorm: number; yNorm: number }
-  | { type: 'mouse-down'; button: 'left' | 'right' | 'middle'; xNorm: number; yNorm: number }
-  | { type: 'mouse-up'; button: 'left' | 'right' | 'middle'; xNorm: number; yNorm: number }
-  | { type: 'mouse-wheel'; deltaX: number; deltaY: number }
+  | { type: 'mouse-move'; xNorm: number; yNorm: number; displayId?: string }
+  | { type: 'mouse-down'; button: 'left' | 'right' | 'middle'; xNorm: number; yNorm: number; displayId?: string }
+  | { type: 'mouse-up'; button: 'left' | 'right' | 'middle'; xNorm: number; yNorm: number; displayId?: string }
+  | { type: 'mouse-wheel'; deltaX: number; deltaY: number; displayId?: string }
   | { type: 'key-down'; code: string; key: string }
   | { type: 'key-up'; code: string; key: string }
   | { type: 'shortcut'; name: 'win-d' | 'alt-tab' | 'ctrl-alt-del' | 'cmd-tab' | 'lock-screen' }
   | { type: 'clipboard-sync'; text: string }
   | { type: 'quality-change'; preset: QualityPresetId }
   | { type: 'switch-display'; displayId: string }
+  | { type: 'multi-stream-mode'; enabled: boolean }
+  | { type: 'display-streams'; map: Array<{ streamId: string; displayId: string }> }
   | { type: 'displays-info'; displays: Array<{ id: string; name: string; res: string }>; activeId: string }
   | { type: 'privacy-screen-toggle'; enabled: boolean };

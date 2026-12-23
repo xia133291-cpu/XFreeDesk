@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>XFreeDesk — 原画质远程控制</title>
+  <title>XFreeDesk — 超清远程控制</title>
   <link rel="icon" type="image/svg+xml" href="./freedesk-logo.svg" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -61,7 +61,7 @@
         </div>
 
         <div class="hero-stats">
-          <div><strong>原画直出</strong><span>Native 60fps · 1:1 原像素</span></div>
+          <div><strong>超清直出</strong><span>Native 60fps · 1:1 像素</span></div>
           <div><strong>文件直传</strong><span>P2P 双向目录浏览与传输</span></div>
           <div><strong>立体声音频</strong><span>Opus 10ms 低延迟转发</span></div>
         </div>
@@ -635,7 +635,7 @@
                 <div class="setting-row">
                   <div><strong>默认画质预设</strong></div>
                   <select id="hostQualitySelect" class="compact-select">
-                    <option value="native-ultra">原画质 (Native 60fps / 50Mbps)</option>
+                    <option value="native-ultra">超清画质 (60fps / 100Mbps)</option>
                     <option value="balanced-60">超清高刷 (60fps / 20Mbps)</option>
                     <option value="crisp-30">高清办公 (30fps / 10Mbps)</option>
                     <option value="smooth-low">流畅省流 (30fps / 4Mbps)</option>
@@ -660,11 +660,11 @@
             </div>
             <div class="dev-card">
               <strong>2. 如何连接伙伴电脑？</strong>
-              <p class="sub">在「远程控制设备」输入对方 9 位设备代码与密码点击「连接」，或点击「发起连接」选择原画质/只读/文件传输模式。</p>
+              <p class="sub">在「远程控制设备」输入对方 9 位设备代码与密码点击「连接」，或点击「发起连接」选择超清画质/只读/文件传输模式。</p>
             </div>
             <div class="dev-card">
-              <strong>3. 如何开启真·原画质？</strong>
-              <p class="sub">在「连接偏好」中选择“原画质 (Native 60fps / 50Mbps)”，并在远程桌面底部控制栏开启「1:1」原像素显示模式。</p>
+              <strong>3. 如何开启超清画质？</strong>
+              <p class="sub">在「连接偏好」中选择“超清画质 (60fps / 100Mbps)”，并在远程桌面顶部控制栏开启「1:1」像素显示模式。</p>
             </div>
             <div class="dev-card">
               <strong>4. macOS 无法控制鼠标怎么办？</strong>
@@ -729,7 +729,7 @@
               <label class="mode-radio">
                 <input type="radio" name="connectMode" value="native-ultra" />
                 <div>
-                  <strong>原画质优先</strong>
+                  <strong>超清画质优先</strong>
                   <span>Native 60fps</span>
                 </div>
               </label>
@@ -824,7 +824,7 @@
     <div id="sessionToolbarDrawer" class="session-toolbar-drawer">
       <div class="dock-device">
         <strong id="dockDeviceName">Studio-Mac</strong>
-        <span id="dockStats">原画质连接中</span>
+        <span id="dockStats">超清画质连接中</span>
       </div>
       <div class="dock-divider"></div>
       <label class="dock-toggle" title="远程键鼠控制">
@@ -855,7 +855,7 @@
       <button id="tbScreenshot" class="dock-btn" title="截取当前画面"><i data-lucide="camera" class="ico-xs"></i> 截图</button>
       <button id="tbFullscreen" class="dock-btn" title="全屏"><i data-lucide="maximize-2" class="ico-xs"></i> 全屏</button>
       <select id="tbQualitySelect" class="dock-select" title="画质参考">
-        <option value="native-ultra">画质: 无限制原画</option>
+        <option value="native-ultra">画质: 超清画质</option>
         <option value="balanced-60">画质: 超清 60fps</option>
         <option value="crisp-30">画质: 高清</option>
         <option value="smooth-low">画质: 流畅</option>

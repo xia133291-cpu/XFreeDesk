@@ -1582,7 +1582,7 @@ function cleanupViewerSession(): void {
       platform: 'win32',
       startedAt: sessionStartMs,
       durationSec: dur,
-      mode: pendingConnectQuality === 'native-ultra' ? '原画质优先' : '标准远程控制',
+      mode: pendingConnectQuality === 'native-ultra' ? '超清画质优先' : '标准远程控制',
     };
     const nextHist = [rec, ...(settings.sessionHistory || []).filter((s) => s.deviceId !== rec.deviceId)].slice(0, 30);
     settings.sessionHistory = nextHist;
@@ -2390,14 +2390,14 @@ async function init(): Promise<void> {
   $('btnLoginE2ee').onclick = () =>
     showInfoModal('端到端加密说明', 'FreeDesk 所有远程桌面画面、键鼠指令与文件传输均基于 WebRTC DTLS / SRTP 与 AES-256 加密通道点对点传输，中继节点无法解密会话内容。');
   $('btnLoginHelp').onclick = () =>
-    showInfoModal('快速帮助', '1. 新用户请点击「注册账号」，获取邮箱验证码完成注册即可登录。<br/>2. 登录后在「设备列表」即可查看本机设备代码与临时密码。<br/>3. 输入伙伴设备代码与密码即可建立原画质远程连接。');
+    showInfoModal('快速帮助', '1. 新用户请点击「注册账号」，获取邮箱验证码完成注册即可登录。<br/>2. 登录后在「设备列表」即可查看本机设备代码与临时密码。<br/>3. 输入伙伴设备代码与密码即可建立超清远程连接。');
   const DOC_CONTENT: Record<'terms' | 'privacy', { title: string; icon: string; html: string }> = {
     terms: {
       title: 'XFreeDesk 服务条款',
       icon: 'scroll-text',
       html: `
         <div class="doc-reader-callout"><strong>核心摘要：</strong>XFreeDesk 仅用于已获得明确授权的远程协助、个人跨设备办公与 IT 运维管理。任何未经设备所有者许可的接入均被严格禁止。</div>
-        <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>服务内容与授权范围</h4><p>XFreeDesk 为您提供跨平台原画质远程桌面控制、双向文件传输、剪贴板同步及音频转发服务。您在发起每一次远程连接前，须确保已获得目标设备所有者的明确知情与授权。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>服务内容与授权范围</h4><p>XFreeDesk 为您提供跨平台超清画质远程桌面控制、双向文件传输、剪贴板同步及音频转发服务。您在发起每一次远程连接前，须确保已获得目标设备所有者的明确知情与授权。</p></div>
         <div class="doc-reader-section"><h4><span class="doc-sec-num">02</span>账号安全与设备绑定</h4><p>您应妥善保管注册账号、设备代码及临时/自定义访问密码。开启「同账号绑定免密直连」后，仅您本人名下且通过身份校验的设备可免密接入，您可随时在设置中解绑或关闭允许远控。</p></div>
         <div class="doc-reader-section"><h4><span class="doc-sec-num">03</span>合规使用与禁止行为</h4><p>严禁利用本软件从事未经授权的渗透控制、恶意文件传播、干扰第三方系统运行或任何违反所在地区法律法规的行为。一经发现，我们有权立即中止相关账号与设备的信令服务。</p></div>
         <div class="doc-reader-section"><h4><span class="doc-sec-num">04</span>服务变更与免责说明</h4><p>我们将持续通过在线更新优化传输性能与安全性。因不可抗力、基础网络运营商故障或用户自身设备权限未正确开启导致的连接中断，XFreeDesk 将协助排查但不承担间接损失赔偿责任。</p></div>
@@ -2736,7 +2736,7 @@ async function init(): Promise<void> {
       pendingConnectQuality = val === 'native-ultra' ? 'native-ultra' : 'balanced-60';
       $('coMetaMode').textContent =
         val === 'native-ultra'
-          ? '原画质优先'
+          ? '超清画质优先'
           : val === 'files-only'
             ? '仅文件传输'
             : val === 'view-only'

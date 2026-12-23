@@ -379,7 +379,7 @@ function endSessionAndClose(): void {
         platform: config.hostPlatform || 'win32',
         startedAt: sessionStartMs,
         durationSec: Math.max(1, Math.floor((Date.now() - sessionStartMs) / 1000)),
-        mode: config.quality === 'native-ultra' ? '原画质优先' : '标准远程控制',
+        mode: config.quality === 'native-ultra' ? '超清画质优先' : '标准远程控制',
       });
     }
   }

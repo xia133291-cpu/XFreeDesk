@@ -55,7 +55,7 @@ function createWindow(): void {
     minWidth: 920,
     minHeight: 620,
     backgroundColor: '#f5f5f7',
-    title: 'XFreeDesk — 原画质远程控制',
+    title: 'XFreeDesk — 超清远程控制',
     icon: appIconPath,
     frame: false,
     webPreferences: {
@@ -99,7 +99,7 @@ app.whenReady().then(async () => {
   try {
     const trayIcon = path.join(__dirname, '..', '..', 'assets', 'icon.png');
     tray = new Tray(trayIcon);
-    tray.setToolTip('XFreeDesk — 原画质远程控制');
+    tray.setToolTip('XFreeDesk — 超清远程控制');
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: '显示 XFreeDesk', click: () => { mainWindow?.show(); mainWindow?.focus(); } },

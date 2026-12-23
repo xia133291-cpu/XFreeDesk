@@ -204,42 +204,121 @@
     <section id="interfaces" class="section alt-bg">
       <div class="section-inner">
         <div class="section-head">
-          <h2>核心界面一览</h2>
-          <p>独立控制窗口、可收起顶部工具栏、悬浮文件传输抽屉与双栏文件管理器，每一处交互都清晰直觉。</p>
+          <h2>核心界面与设计一览</h2>
+          <p>延续 macOS 玻璃拟态与克制留白，将复杂的远程控制、文件传输与安全管控凝练为直觉化的桌面交互。</p>
         </div>
-        <div class="ui-gallery-grid">
-          <div class="ui-gallery-card">
-            <div class="ui-preview-box remote-box">
-              <div class="up-bar"><span>LQ-PC · 已加密</span><span>45ms · 60fps · 无限制原画</span></div>
-              <div class="up-toolbar"><i>键鼠</i><i>1:1</i><i>快捷键</i><i>声音</i><i>文件</i><i class="red">结束</i></div>
-              <div class="up-canvas">
-                <div class="up-hud">正在被 Xia 远程控制 · 断开</div>
+
+        <div class="ui-showcase-list">
+          <!-- 展示 1: 远程控制窗口与顶部工具栏 -->
+          <div class="ui-showcase-row">
+            <div class="ui-win-frame">
+              <div class="sw-titlebar">
+                <div class="sw-dots"><span class="d-red"></span><span class="d-yellow"></span><span class="d-green"></span></div>
+                <div class="sw-title">LQ-PC (817 643 999) — 远程控制</div>
+                <div class="sw-pill"><span class="dot"></span> 45 ms · 60 fps</div>
+              </div>
+              <div class="uw-toolbar">
+                <span class="uw-tb active">☑ 键鼠</span>
+                <span class="uw-tb">☐ 1:1</span>
+                <span class="uw-tb">快捷键 ▾</span>
+                <span class="uw-tb active">☑ 声音</span>
+                <span class="uw-tb">粘贴传文件</span>
+                <span class="uw-tb">文件</span>
+                <span class="uw-tb">画质: 无限制原画 ▾</span>
+                <span class="uw-tb danger">结束会话</span>
+              </div>
+              <div class="uw-stage">
+                <div class="uw-hud"><span class="dot"></span> 正在被 Xia (847 656 691) 远程控制 <i>断开</i></div>
+                <div class="uw-stage-card">
+                  <div class="uw-stage-badge"><i data-lucide="sparkles" class="ico-xs"></i> Native 60fps · 100 Mbps</div>
+                  <strong>1920×1080 物理像素 1:1 直出</strong>
+                  <span>隐藏本地双指针残影 · 40ms 同步手型/输入光标形态</span>
+                </div>
               </div>
             </div>
-            <h3>远程控制窗口 &amp; 可收起工具栏</h3>
-            <p>工作台与控制窗口彻底分离；顶部 ⋮⋮ 工具栏支持一键收起，实时展示延迟、帧率、分辨率与码率，被控端右上角悬浮窗随时一键断开。</p>
+            <div class="ui-story">
+              <span class="ui-tag">01 · 远程控制与可收起工具栏</span>
+              <h3>工作台与控制窗口彻底分离，专注每一帧画面</h3>
+              <p>发起连接后自动弹出独立控制窗口，避免主界面遮挡。顶部集成 ⋮⋮ 可收起工具栏与实时性能条（延迟 / 帧率 / 分辨率 / 码率），需要全神贯注审阅设计或写代码时一键收起。</p>
+              <ul class="ui-bullets">
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 显式 100 Mbps 码率上限与分辨率保持策略，文字锐利不发虚</li>
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 被控端右上角悬浮提醒窗，随时点击「断开」收回本机控制权</li>
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 支持多显示器一键切换、只读观看模式与系统立体声实时转发</li>
+              </ul>
+            </div>
           </div>
-          <div class="ui-gallery-card">
-            <div class="ui-preview-box file-box">
-              <div class="up-drawer">
-                <div class="up-d-hd"><strong>快速文件传输</strong><span>×</span></div>
-                <div class="up-d-drop">点击选择 / 拖放 / Ctrl+V 粘贴</div>
-                <div class="up-d-bar"><span>报告.pdf · 100%</span><div><i style="width:100%"></i></div></div>
+
+          <!-- 展示 2: 文件传输界面与悬浮抽屉 -->
+          <div class="ui-showcase-row reverse">
+            <div class="ui-story">
+              <span class="ui-tag">02 · 悬浮抽屉与双栏文件管理</span>
+              <h3>像本机复制粘贴一样自然的跨设备传文件</h3>
+              <p>既支持在本地资源管理器 Ctrl+C 后直接于远端桌面 Ctrl+V 粘贴文件，也提供右上角毛玻璃悬浮抽屉与完整双栏文件管理器，告别传大文件卡死与找不到保存位置的烦恼。</p>
+              <ul class="ui-bullets">
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 16 KB 分片流控与背压调度，几十 MB 大文件稳定传输不卡顿</li>
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 支持盘符下拉切换（C:\ / D:\）、路径回车直达与实时进度队列</li>
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 悬浮抽屉固定于右上角，绝不遮挡底部任务栏与输入法候选框</li>
+              </ul>
+            </div>
+            <div class="ui-win-frame">
+              <div class="sw-titlebar">
+                <div class="sw-dots"><span class="d-red"></span><span class="d-yellow"></span><span class="d-green"></span></div>
+                <div class="sw-title">XFreeDesk — 双栏文件传输</div>
+                <div class="sw-pill"><span class="dot"></span> P2P 16KB 流控</div>
+              </div>
+              <div class="uw-files-body">
+                <div class="uw-pane">
+                  <div class="uw-pane-hd"><strong>本机目录</strong><span>D:\ ▾</span></div>
+                  <div class="uw-path">D:\Workspace\XFreeDesk\release</div>
+                  <div class="uw-file active"><span>📦 XFreeDesk Setup 0.4.20.exe</span><span>111.7 MB</span></div>
+                  <div class="uw-file"><span>📄 毛概专题探究报告.doc</span><span>22.0 MB</span></div>
+                </div>
+                <div class="uw-pane-arrow">⇄</div>
+                <div class="uw-pane">
+                  <div class="uw-pane-hd"><strong>远端 (LQ-PC)</strong><span>C:\ ▾</span></div>
+                  <div class="uw-path">C:\Users\Administrator\Downloads</div>
+                  <div class="uw-file"><span>📁 2026-12</span><span>文件夹</span></div>
+                  <div class="uw-file done"><span>✓ 毛概专题探究报告.doc</span><span>100%</span></div>
+                </div>
               </div>
             </div>
-            <h3>悬浮文件抽屉 &amp; Ctrl+V 粘贴直传</h3>
-            <p>右上角毛玻璃抽屉不遮挡任务栏与输入法，支持多选与拖拽上传；16KB 分片流控保障几十 MB 大文件稳定传输不卡死。</p>
           </div>
-          <div class="ui-gallery-card">
-            <div class="ui-preview-box dual-box">
-              <div class="up-dual">
-                <div><strong>本机 (D:\ ▾)</strong><span>📄 Setup.exe</span><span>📄 文档.docx</span></div>
-                <div class="mid">⇄</div>
-                <div><strong>远端 (C:\ ▾)</strong><span>📁 Downloads</span><span>📄 导出.zip</span></div>
+
+          <!-- 展示 3: 深浅双外观与安全管控 -->
+          <div class="ui-showcase-row">
+            <div class="ui-win-frame dark">
+              <div class="sw-titlebar dark">
+                <div class="sw-dots"><span class="d-red"></span><span class="d-yellow"></span><span class="d-green"></span></div>
+                <div class="sw-title">XFreeDesk — 设置与安全 (深色模式)</div>
+                <div class="sw-pill dark"><span class="dot"></span> AES-256 已就绪</div>
+              </div>
+              <div class="uw-dark-body">
+                <div class="uw-dark-card">
+                  <div class="uw-dark-row">
+                    <div><strong>本机设备型号</strong><span>自动识别硬件型号与系统环境</span></div>
+                    <span class="uw-dark-badge">Lenovo XiaoXinPro 16ACH 2021</span>
+                  </div>
+                  <div class="uw-dark-row">
+                    <div><strong>主题色与外观风格</strong><span>5 款主题色全端按钮胶囊实时联动</span></div>
+                    <div class="uw-dark-palette"><i style="background:#007aff"></i><i style="background:#5856d6"></i><i style="background:#10b981"></i><i style="background:#f97316"></i><i style="background:#ec4899"></i></div>
+                  </div>
+                  <div class="uw-dark-row">
+                    <div><strong>被控时需本机弹窗确认</strong><span>拒绝未授权访问 · 离开可自动锁屏</span></div>
+                    <span class="uw-switch on"><i></i></span>
+                  </div>
+                </div>
               </div>
             </div>
-            <h3>双栏文件管理器 &amp; 盘符切换</h3>
-            <p>主控与被控端均可高速互传，支持盘符下拉快速切换与路径栏回车定位，实时传输队列清晰展示进度与保存路径。</p>
+            <div class="ui-story">
+              <span class="ui-tag">03 · 深浅双外观与隐私安全</span>
+              <h3>macOS 质感深色层级，全链路加密与透明授权</h3>
+              <p>三层暗色表面搭配 1px 顶部内高光，夜晚办公同样舒适护眼；支持 5 款主题色全端胶囊同步变色，并将《服务条款》与《隐私政策》升级为清晰的分节阅读器。</p>
+              <ul class="ui-bullets">
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 登录态支持记住密码与同账号绑定凭证自动续签，一键免密直连</li>
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 媒体流与文件分片纯端到端加密传输，服务端零画面留存</li>
+                <li><i data-lucide="check-circle-2" class="ico-xs"></i> 气泡弹窗推送新版本更新，支持点击通知铃铛回顾历史更新日志</li>
+              </ul>
+            </div>
           </div>
         </div>
       </div>

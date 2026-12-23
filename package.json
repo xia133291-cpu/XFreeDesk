@@ -1,6 +1,6 @@
 {
   "name": "xfreedesk",
-  "version": "0.4.23",
+  "version": "0.4.24",
   "description": "XFreeDesk - 原画质跨平台远程桌面 (Windows / macOS)",
   "main": "dist/main/main.js",
   "scripts": {

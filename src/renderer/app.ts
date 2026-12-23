@@ -315,14 +315,29 @@ function switchWorkspacePage(page: 'devices' | 'recent' | 'files' | 'favorites' 
   }
 }
 
+function isDeviceBoundToMe(deviceId: string): boolean {
+  const cid = cleanId(deviceId);
+  return Boolean(
+    cid &&
+      settings.userAccount?.loggedIn &&
+      accountBoundDevices.some((b) => cleanId(b.deviceId) === cid)
+  );
+}
+
 function openConnectOverlay(prefillId = ''): void {
   $('connectOverlay').classList.remove('hidden');
+  const pwdInput = $<HTMLInputElement>('coTargetPwd');
   if (prefillId) {
     const cid = cleanId(prefillId);
     $<HTMLInputElement>('coTargetId').value = formatId(cid);
     $('coIdFormatBadge').classList.toggle('hidden', cid.length !== 9);
     const saved = settings.savedDevices.find((d) => d.deviceId === cid);
-    $<HTMLInputElement>('coTargetPwd').value = saved?.savedPassword || '';
+    pwdInput.value = saved?.savedPassword || '';
+    pwdInput.placeholder = isDeviceBoundToMe(cid)
+      ? '同账号已绑定，可留空免密直连'
+      : '输入 6 位临时密码或固定密码';
+  } else {
+    pwdInput.placeholder = '输入 6 位临时密码或固定密码';
   }
   renderCoRecentChips();
   resetConnectProgressUI();
@@ -461,10 +476,16 @@ async function bindCurrentDeviceToAccount(silent = true): Promise<boolean> {
   return false;
 }
 
-function quickConnectBoundDevice(targetId: string, targetName: string): void {
+async function quickConnectBoundDevice(targetId: string, targetName: string): Promise<void> {
+  const token = await ensureAuthToken();
+  if (!token) {
+    showToast('账号登录凭证已过期，请重新登录后使用免密直连', 'error');
+    openConnectOverlay(targetId);
+    return;
+  }
   openConnectOverlay(targetId);
   $<HTMLInputElement>('coTargetId').value = formatId(targetId);
-  $<HTMLInputElement>('coPassword').value = '••••••';
+  $<HTMLInputElement>('coTargetPwd').value = '';
   connectFilesOnlyMode = false;
   connectViewOnlyMode = false;
   $('coErrorMsg').textContent = '';
@@ -489,7 +510,7 @@ function quickConnectBoundDevice(targetId: string, targetName: string): void {
     fromDeviceId: settings.deviceId,
     fromDeviceName: settings.deviceName,
     password: '',
-    authToken: settings.userAccount.authToken,
+    authToken: token,
   });
 }
 
@@ -517,6 +538,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.24', date: '12-23', notes: '新增 macOS DMG 原生自更新流程（彻底解决 ShipIt 签名校验失败）、修复 Mac 连接 Windows 闪退与剪贴板路径容错、修复同账号已绑定设备免密直连、放行扩展屏独立多窗口权限。' },
   { version: 'v0.4.23', date: '12-23', notes: '切换为原生鼠标控制模式（被控端可见鼠标，彻底消除 Excel 等应用双光标）、多屏混合 DPI 物理坐标精准映射、支持扩展屏多标签页切换/分屏浏览/独立多窗口控制、超清画质改用硬件低延迟 H264 与 120Hz 鼠标采样。' },
   { version: 'v0.4.22', date: '12-23', notes: '升级 4 通道并行 WebRTC 文件传输与零拷贝分片加速、新增实时传输速率与文件大小显示、支持多选文件与文件夹传输并保存至指定目标目录、支持勾选删除本机/远程文件、修复文件列表点击卡顿与传输队列排版问题。' },
   { version: 'v0.4.21', date: '12-23', notes: '新增隐私屏保护与自定义隐私画面、超清画质升级至 150Mbps 与 AV1/VP9 优先、重构四档画质与智能自适应逻辑、连接界面默认选中超清画质、升级端到端加密与帮助中心阅读弹窗。' },
@@ -712,8 +734,8 @@ function renderDeviceCards(): void {
           window.remoteApi.sendToSessionWindow({ type: 'focus-session' });
           return;
         }
-        if (item.isBound && settings.userAccount?.loggedIn && settings.userAccount.authToken) {
-          quickConnectBoundDevice(item.deviceId, item.name);
+        if (item.isBound && settings.userAccount?.loggedIn) {
+          void quickConnectBoundDevice(item.deviceId, item.name);
         } else {
           openConnectOverlay(item.deviceId);
         }
@@ -784,7 +806,10 @@ function renderRecentSessions(): void {
         <button class="btn-primary-sm btn-reconn"><i data-lucide="arrow-up-right" class="ico-xs"></i> 再次连接</button>
       </div>
     `;
-    (card.querySelector('.btn-reconn') as HTMLButtonElement).onclick = () => openConnectOverlay(s.deviceId);
+    (card.querySelector('.btn-reconn') as HTMLButtonElement).onclick = () => {
+      if (isDeviceBoundToMe(s.deviceId)) void quickConnectBoundDevice(s.deviceId, s.deviceName);
+      else openConnectOverlay(s.deviceId);
+    };
     grid.appendChild(card);
   }
   refreshIcons();
@@ -815,7 +840,10 @@ function renderFavoritesPage(): void {
         <button class="btn-primary-sm btn-fav-conn"><i data-lucide="arrow-up-right" class="ico-xs"></i> 远程控制</button>
       </div>
     `;
-    (card.querySelector('.btn-fav-conn') as HTMLButtonElement).onclick = () => openConnectOverlay(d.deviceId);
+    (card.querySelector('.btn-fav-conn') as HTMLButtonElement).onclick = () => {
+      if (isDeviceBoundToMe(d.deviceId)) void quickConnectBoundDevice(d.deviceId, d.alias);
+      else openConnectOverlay(d.deviceId);
+    };
     grid.appendChild(card);
   }
   refreshIcons();
@@ -1206,11 +1234,12 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
     sendSignal({ type: 'connect-rejected', targetDeviceId: msg.fromDeviceId, reason: '对方未开启允许远程控制' });
     return;
   }
+  const hostUserId = settings.userAccount?.userId || settings.userAccount?.authToken?.split('.')[0];
   const isSameAccount = Boolean(
     msg.verifiedUserId &&
       settings.userAccount?.loggedIn &&
-      settings.userAccount.userId &&
-      msg.verifiedUserId === settings.userAccount.userId
+      hostUserId &&
+      msg.verifiedUserId === hostUserId
   );
   if (!isSameAccount && msg.password !== settings.tempPassword) {
     sendSignal({ type: 'connect-rejected', targetDeviceId: msg.fromDeviceId, reason: '连接密码错误' });
@@ -3339,10 +3368,11 @@ async function init(): Promise<void> {
     };
   }
 
-  $('btnCoStartConnect').onclick = () => {
+  $('btnCoStartConnect').onclick = async () => {
     const targetId = cleanId($<HTMLInputElement>('coTargetId').value);
     const pwd = $<HTMLInputElement>('coTargetPwd').value.trim();
-    if (!targetId || !pwd) {
+    const isBound = isDeviceBoundToMe(targetId);
+    if (!targetId || (!pwd && !isBound)) {
       $('coErrorMsg').textContent = '请输入 9 位设备代码和连接密码';
       return;
     }
@@ -3350,10 +3380,18 @@ async function init(): Promise<void> {
       $('coErrorMsg').textContent = '当前未连接信令服务器，请先在「设置与安全 → 网络与中继」中启动或配置信令';
       return;
     }
+    let token: string | undefined;
+    if (settings.userAccount?.loggedIn) {
+      token = (await ensureAuthToken()) || settings.userAccount.authToken;
+    }
+    if (isBound && !pwd && !token) {
+      $('coErrorMsg').textContent = '同账号凭证已过期，请重新登录或输入设备密码';
+      return;
+    }
     $('coErrorMsg').textContent = '';
     $('coStatePill').textContent = '● 连接中';
     $('coProgressRing').classList.add('spinning');
-    $('coProgressTitle').textContent = '正在建立安全连接';
+    $('coProgressTitle').textContent = isBound && !pwd ? '正在建立同账号免密连接' : '正在建立安全连接';
     $('coProgressSub').textContent = `${formatId(targetId)} · 正在验证设备`;
     $('coSessionId').textContent = `会话 ID FD-${Math.random().toString(16).slice(2, 8).toUpperCase()}`;
     setStepperStep(1);
@@ -3372,7 +3410,7 @@ async function init(): Promise<void> {
       fromDeviceId: settings.deviceId,
       fromDeviceName: settings.deviceName,
       password: pwd,
-      ...(settings.userAccount?.loggedIn && settings.userAccount.authToken ? { authToken: settings.userAccount.authToken } : {}),
+      ...(token ? { authToken: token } : {}),
     });
   };
 

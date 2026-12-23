@@ -849,20 +849,30 @@ async function handleOffer(sdp: string): Promise<void> {
     };
   }
 
-  await viewerPc!.setRemoteDescription({ type: 'offer', sdp });
-  while (pendingIce.length > 0) {
-    const cand = pendingIce.shift()!;
-    try { await viewerPc!.addIceCandidate(cand); } catch { /* ignore */ }
+  try {
+    await viewerPc!.setRemoteDescription({ type: 'offer', sdp });
+    while (pendingIce.length > 0) {
+      const cand = pendingIce.shift()!;
+      try { await viewerPc!.addIceCandidate(cand); } catch { /* ignore */ }
+    }
+    const answer = await viewerPc!.createAnswer();
+    let finalAnsSdp = answer.sdp || '';
+    try {
+      const tunedAns = optimizeMediaSdp(finalAnsSdp);
+      await viewerPc!.setLocalDescription({ type: 'answer', sdp: tunedAns });
+      finalAnsSdp = tunedAns;
+    } catch {
+      await viewerPc!.setLocalDescription(answer);
+    }
+    window.remoteApi.sendFromSessionWindow({
+      type: 'answer',
+      targetDeviceId: config.hostId,
+      fromDeviceId: config.deviceId,
+      sdp: finalAnsSdp,
+    });
+  } catch (err) {
+    showToast(`建立视频会话失败: ${(err as Error)?.message || '未知错误'}`, 'error');
   }
-  const answer = await viewerPc!.createAnswer();
-  const tunedAns = optimizeMediaSdp(answer.sdp || '');
-  await viewerPc!.setLocalDescription({ type: 'answer', sdp: tunedAns });
-  window.remoteApi.sendFromSessionWindow({
-    type: 'answer',
-    targetDeviceId: config.hostId,
-    fromDeviceId: config.deviceId,
-    sdp: tunedAns,
-  });
 }
 
 function startSessionTimers(): void {

@@ -82,6 +82,12 @@ app.setName('XFreeDesk');
 if (process.platform === 'win32') {
   app.setAppUserModelId('cn.xfreedesk.app');
 }
+process.on('uncaughtException', (err) => {
+  console.error('[main] uncaughtException:', err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[main] unhandledRejection:', reason);
+});
 
 app.whenReady().then(async () => {
   configStore = new ConfigStore();
@@ -295,17 +301,98 @@ function showPrivacyScreen(opts: { style?: string; customText?: string; customIm
 let autoUpdaterInitialized = false;
 let pendingAutoDownload = false;
 let lastAvailableVersion: string | null = null;
+let macDownloadedDmgPath: string | null = null;
+
+function isNewerSemver(remoteVer: string, currentVer: string): boolean {
+  const a = remoteVer.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const b = currentVer.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const av = a[i] || 0;
+    const bv = b[i] || 0;
+    if (av > bv) return true;
+    if (av < bv) return false;
+  }
+  return false;
+}
+
+function sendUpdateStatus(payload: Record<string, unknown>): void {
+  mainWindow?.webContents.send('update-status', payload);
+}
+
+async function checkMacUpdate(): Promise<void> {
+  sendUpdateStatus({ state: 'checking' });
+  try {
+    const res = await fetch('http://121.41.198.211:9420/updates/latest-mac.yml');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    const m = text.match(/^version:\s*([^\r\n]+)/m);
+    const remoteVer = m ? m[1].trim().replace(/^['"]|['"]$/g, '') : '';
+    if (!remoteVer) throw new Error('无法解析 macOS 版本信息');
+    if (isNewerSemver(remoteVer, app.getVersion())) {
+      lastAvailableVersion = remoteVer;
+      sendUpdateStatus({ state: 'available', version: remoteVer });
+      if (pendingAutoDownload) {
+        pendingAutoDownload = false;
+        await downloadMacUpdate();
+      }
+    } else {
+      lastAvailableVersion = null;
+      pendingAutoDownload = false;
+      sendUpdateStatus({ state: 'not-available', version: app.getVersion() });
+    }
+  } catch (err) {
+    lastAvailableVersion = null;
+    pendingAutoDownload = false;
+    sendUpdateStatus({ state: 'error', message: (err as Error)?.message || '检查更新失败' });
+  }
+}
+
+async function downloadMacUpdate(): Promise<void> {
+  if (!lastAvailableVersion) return;
+  const dmgName = process.arch === 'arm64'
+    ? `XFreeDesk-${lastAvailableVersion}-arm64.dmg`
+    : `XFreeDesk-${lastAvailableVersion}.dmg`;
+  const url = `http://121.41.198.211:9420/updates/${encodeURIComponent(dmgName)}`;
+  const dest = path.join(app.getPath('downloads'), dmgName);
+  try {
+    const res = await fetch(url);
+    if (!res.ok || !res.body) throw new Error(`下载失败: HTTP ${res.status}`);
+    const total = Number(res.headers.get('content-length') || 0);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    let lastPct = -1;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        received += value.byteLength;
+        if (total > 0) {
+          const pct = Math.min(99, Math.round((received / total) * 100));
+          if (pct !== lastPct) {
+            lastPct = pct;
+            sendUpdateStatus({ state: 'progress', percent: pct });
+          }
+        }
+      }
+    }
+    fs.writeFileSync(dest, Buffer.concat(chunks.map((c) => Buffer.from(c))));
+    macDownloadedDmgPath = dest;
+    sendUpdateStatus({ state: 'downloaded', version: lastAvailableVersion });
+  } catch (err) {
+    sendUpdateStatus({ state: 'error', message: (err as Error)?.message || '下载更新失败' });
+  }
+}
 
 function setupAutoUpdater(): void {
   if (autoUpdaterInitialized) return;
   autoUpdaterInitialized = true;
+  if (process.platform === 'darwin') return;
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
 
-  const sendUpdateStatus = (payload: Record<string, unknown>) => {
-    mainWindow?.webContents.send('update-status', payload);
-  };
   autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }));
   autoUpdater.on('update-available', (info) => {
     lastAvailableVersion = info.version;
@@ -488,7 +575,6 @@ ipcMain.handle('open-session-window', (_ev, info: Record<string, unknown>) => {
     minWidth: 900,
     minHeight: 600,
     frame: false,
-    titleBarStyle: 'hidden',
     backgroundColor: '#000000',
     icon: appIcon,
     title: `XFreeDesk — ${String(info.hostName || '远程桌面')}`,
@@ -498,6 +584,16 @@ ipcMain.handle('open-session-window', (_ev, info: Record<string, unknown>) => {
       nodeIntegration: false,
     },
   });
+  sessionWindow.webContents.on('render-process-gone', (_ev, details) => {
+    console.error('[sessionWindow] render-process-gone:', details.reason, details.exitCode);
+  });
+  sessionWindow.webContents.setWindowOpenHandler(() => ({
+    action: 'allow',
+    overrideBrowserWindowOptions: {
+      backgroundColor: '#000000',
+      autoHideMenuBar: true,
+    },
+  }));
   sessionWindow.loadFile(path.join(__dirname, '..', 'renderer', 'session.html'));
   sessionWindow.webContents.once('did-finish-load', () => {
     if (!sessionWindow || sessionWindow.isDestroyed()) return;
@@ -601,13 +697,26 @@ ipcMain.handle('check-for-updates', async () => {
     return { ok: false, devMode: true, message: '开发模式下请使用打包后的客户端检查更新' };
   }
   pendingAutoDownload = false;
-  await autoUpdater.checkForUpdates();
+  if (process.platform === 'darwin') {
+    await checkMacUpdate();
+  } else {
+    await autoUpdater.checkForUpdates();
+  }
   return { ok: true };
 });
 
 ipcMain.handle('download-update', async () => {
   if (!app.isPackaged) {
     return { ok: false, devMode: true, message: '开发模式下请使用打包后的客户端在线更新' };
+  }
+  if (process.platform === 'darwin') {
+    if (!lastAvailableVersion) {
+      pendingAutoDownload = true;
+      await checkMacUpdate();
+    } else {
+      await downloadMacUpdate();
+    }
+    return { ok: true };
   }
   if (!lastAvailableVersion) {
     pendingAutoDownload = true;
@@ -619,6 +728,30 @@ ipcMain.handle('download-update', async () => {
 });
 
 ipcMain.handle('install-update', () => {
+  if (process.platform === 'darwin' && macDownloadedDmgPath && fs.existsSync(macDownloadedDmgPath)) {
+    const dmg = macDownloadedDmgPath;
+    const mnt = `/tmp/xfreedesk_upd_${Date.now()}`;
+    const sh = [
+      'sleep 1',
+      `mkdir -p "${mnt}"`,
+      `if hdiutil attach "${dmg}" -nobrowse -quiet -mountpoint "${mnt}"; then`,
+      `  if ditto "${mnt}/XFreeDesk.app" "/Applications/XFreeDesk.app"; then`,
+      '    xattr -cr "/Applications/XFreeDesk.app" 2>/dev/null || true',
+      `    hdiutil detach "${mnt}" -quiet || true`,
+      '    open -a "/Applications/XFreeDesk.app"',
+      '  else',
+      `    hdiutil detach "${mnt}" -quiet || true`,
+      `    open "${dmg}"`,
+      '  fi',
+      'else',
+      `  open "${dmg}"`,
+      'fi',
+    ].join('; ');
+    const child = spawn('/bin/sh', ['-c', sh], { detached: true, stdio: 'ignore' });
+    child.unref();
+    setImmediate(() => app.exit(0));
+    return;
+  }
   setImmediate(() => {
     autoUpdater.quitAndInstall(true, true);
   });
@@ -808,15 +941,22 @@ ipcMain.handle('read-clipboard-files', async () => {
           }
         );
       } else if (process.platform === 'darwin') {
-        const raw = clipboard.read('public.file-url');
-        if (!raw) return resolve([]);
-        resolve(
-          raw
-            .split(/\r?\n/)
-            .map((line) => line.trim())
-            .filter(Boolean)
-            .map((line) => decodeURIComponent(line.replace(/^file:\/\//, '')))
-        );
+        try {
+          const raw = clipboard.read('public.file-url');
+          if (!raw) return resolve([]);
+          resolve(
+            raw
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => {
+                const stripped = line.replace(/^file:\/\//, '');
+                try { return decodeURIComponent(stripped); } catch { return stripped; }
+              })
+          );
+        } catch {
+          resolve([]);
+        }
       } else {
         resolve([]);
       }

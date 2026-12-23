@@ -127,10 +127,10 @@ app.whenReady().then(async () => {
 
 function showHostHud(viewerName: string, viewerId: string): void {
   const wa = screen.getPrimaryDisplay().workArea;
-  const width = 344;
-  const height = 64;
-  const x = wa.x + wa.width - width - 16;
-  const y = wa.y + 16;
+  const width = 376;
+  const height = 72;
+  const x = wa.x + wa.width - width - 14;
+  const y = wa.y + 46;
 
   if (hostHudWindow && !hostHudWindow.isDestroyed()) {
     hostHudWindow.close();
@@ -143,13 +143,13 @@ function showHostHud(viewerName: string, viewerId: string): void {
     x,
     y,
     frame: false,
-    transparent: false,
-    backgroundColor: '#ffffff',
+    transparent: true,
+    backgroundColor: '#00000000',
     alwaysOnTop: true,
     skipTaskbar: true,
     resizable: false,
     focusable: false,
-    hasShadow: true,
+    hasShadow: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -162,24 +162,27 @@ function showHostHud(viewerName: string, viewerId: string): void {
   const safeId = viewerId.replace(/[<>&"']/g, '');
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
     *{box-sizing:border-box;margin:0;padding:0}
-    html,body{width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;background:#ffffff;overflow:hidden;user-select:none}
-    .hud{width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 0 14px;border:1px solid rgba(0,0,0,0.08);background:#ffffff}
+    html,body{width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;background:transparent;overflow:hidden;user-select:none;padding:6px}
+    .hud{width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 12px;border-radius:14px;border:1px solid rgba(15,23,42,0.09);background:rgba(255,255,255,0.96);box-shadow:0 8px 24px rgba(15,23,42,0.14)}
     .left{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
-    .dot{width:8px;height:8px;border-radius:50%;background:#34c759;box-shadow:0 0 0 3px rgba(52,199,89,0.2);flex-shrink:0}
-    .title{font-size:12px;font-weight:600;color:#1d1d1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .sub{font-size:11px;color:#6e6e73;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .shield-badge{width:30px;height:30px;border-radius:9px;background:rgba(52,199,89,0.14);color:#16a34a;display:flex;align-items:center;justify-content:center;flex-shrink:0;position:relative}
+    .shield-badge::after{content:"";position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:50%;background:#34c759;border:2px solid #fff}
+    .title{font-size:12.5px;font-weight:600;color:#1d1d1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sub{font-size:11px;color:#6e6e73;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
-    .btn-kick{background:#ff3b30;color:#fff;border:none;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:600;cursor:pointer}
+    .btn-kick{background:#ff3b30;color:#fff;border:none;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:600;cursor:pointer;transition:background 0.15s}
     .btn-kick:hover{background:#e03126}
-    .btn-close{width:24px;height:24px;border-radius:999px;border:none;background:rgba(118,118,128,0.12);color:#6e6e73;font-size:14px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+    .btn-close{width:24px;height:24px;border-radius:999px;border:none;background:rgba(118,118,128,0.11);color:#6e6e73;font-size:14px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
     .btn-close:hover{background:rgba(118,118,128,0.22);color:#1d1d1f}
   </style></head><body>
     <div class="hud">
       <div class="left">
-        <span class="dot"></span>
+        <div class="shield-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
         <div style="min-width:0">
           <div class="title">正在被 ${safeName} 远程控制</div>
-          <div class="sub">控制端识别码：${safeId}</div>
+          <div class="sub">识别码 ${safeId} · 端到端加密</div>
         </div>
       </div>
       <div class="actions">
@@ -526,8 +529,12 @@ ipcMain.on('close-session-window', () => {
   }
 });
 
-ipcMain.on('session-signal-to-viewer', (_ev, msg: unknown) => {
+ipcMain.on('session-signal-to-viewer', (_ev, msg: any) => {
   if (sessionWindow && !sessionWindow.isDestroyed()) {
+    if (msg?.type === 'open-file-drawer' || msg?.type === 'focus-session') {
+      sessionWindow.show();
+      sessionWindow.focus();
+    }
     if (sessionWindow.webContents.isLoading()) {
       pendingSessionSignals.push(msg);
     } else {
@@ -814,7 +821,7 @@ ipcMain.handle('read-clipboard-files', async () => {
   for (const p of paths.slice(0, 10)) {
     try {
       const st = fs.statSync(p);
-      if (st.isFile() && st.size <= 200 * 1024 * 1024) {
+      if (st.isFile()) {
         const buf = fs.readFileSync(p);
         out.push({ name: path.basename(p), size: buf.byteLength, bytes: new Uint8Array(buf) });
       }
@@ -858,21 +865,107 @@ ipcMain.handle('write-clipboard-files', async (_ev, filePaths: string[]) => {
   return false;
 });
 
-ipcMain.handle('save-received-file', (_ev, fileName: string, bytes: Uint8Array) => {
+ipcMain.handle('save-received-file', (_ev, fileName: string, bytes: Uint8Array, relativePath?: string, targetDir?: string) => {
+  let baseDir = path.resolve(app.getPath('downloads'));
+  if (targetDir && typeof targetDir === 'string') {
+    const candidateBase = path.resolve(targetDir);
+    try {
+      if (fs.existsSync(candidateBase) && fs.statSync(candidateBase).isDirectory()) {
+        baseDir = candidateBase;
+      }
+    } catch {
+      // fallback to downloads
+    }
+  }
   const safeBase = path.basename(fileName) || 'received-file';
-  const downloadsDir = app.getPath('downloads');
-  let targetPath = path.join(downloadsDir, safeBase);
+  let targetPath = path.join(baseDir, safeBase);
+
+  if (relativePath && typeof relativePath === 'string') {
+    const parts = relativePath
+      .split(/[\\/]+/)
+      .map((s) => s.trim())
+      .filter((s) => s && s !== '.' && s !== '..');
+    if (parts.length > 0) {
+      const candidate = path.resolve(baseDir, ...parts);
+      if (candidate.startsWith(baseDir + path.sep)) {
+        targetPath = candidate;
+      }
+    }
+  }
+
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   if (fs.existsSync(targetPath)) {
-    const ext = path.extname(safeBase);
-    const stem = path.basename(safeBase, ext);
-    targetPath = path.join(downloadsDir, `${stem}_${Date.now()}${ext}`);
+    const ext = path.extname(targetPath);
+    const stem = path.basename(targetPath, ext);
+    targetPath = path.join(path.dirname(targetPath), `${stem}_${Date.now()}${ext}`);
   }
   fs.writeFileSync(targetPath, Buffer.from(bytes));
   return targetPath;
 });
 
+ipcMain.handle('list-dir-recursive', (_ev, dirPath: string) => {
+  const rootDir = path.resolve(dirPath);
+  if (!fs.existsSync(rootDir)) return [];
+  const rootName = path.basename(rootDir) || 'folder';
+  const results: Array<{ fullPath: string; relativePath: string; size: number }> = [];
+  const maxFiles = 2000;
+
+  const walk = (currentDir: string, relPrefix: string) => {
+    if (results.length >= maxFiles) return;
+    let items: fs.Dirent[] = [];
+    try {
+      items = fs.readdirSync(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of items) {
+      if (results.length >= maxFiles) break;
+      if (item.name.startsWith('.')) continue;
+      const fullPath = path.join(currentDir, item.name);
+      const relPath = `${relPrefix}/${item.name}`;
+      if (item.isDirectory()) {
+        walk(fullPath, relPath);
+      } else if (item.isFile()) {
+        let size = 0;
+        try {
+          size = fs.statSync(fullPath).size;
+        } catch {
+          // ignore
+        }
+        results.push({ fullPath, relativePath: relPath, size });
+      }
+    }
+  };
+
+  walk(rootDir, rootName);
+  return results;
+});
+
 ipcMain.handle('show-item-in-folder', (_ev, filePath: string) => {
   shell.showItemInFolder(filePath);
+});
+
+ipcMain.handle('delete-local-paths', async (_ev, paths: string[]) => {
+  if (!Array.isArray(paths)) return { deleted: 0 };
+  let deleted = 0;
+  for (const rawPath of paths) {
+    if (typeof rawPath !== 'string' || !rawPath.trim()) continue;
+    const resolved = path.resolve(rawPath);
+    if (resolved === path.parse(resolved).root) continue;
+    if (!fs.existsSync(resolved)) continue;
+    try {
+      await shell.trashItem(resolved);
+      deleted += 1;
+    } catch {
+      try {
+        fs.rmSync(resolved, { recursive: true, force: true });
+        deleted += 1;
+      } catch {
+        // ignore permission-denied
+      }
+    }
+  }
+  return { deleted };
 });
 
 ipcMain.handle('list-local-dir', (_ev, dirPath?: string) => {

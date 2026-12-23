@@ -31,10 +31,14 @@ contextBridge.exposeInMainWorld('remoteApi', {
     ipcRenderer.invoke('read-clipboard'),
   writeClipboard: (text: string): Promise<void> =>
     ipcRenderer.invoke('write-clipboard', text),
-  saveReceivedFile: (fileName: string, bytes: Uint8Array): Promise<string> =>
-    ipcRenderer.invoke('save-received-file', fileName, bytes),
+  saveReceivedFile: (fileName: string, bytes: Uint8Array, relativePath?: string, targetDir?: string): Promise<string> =>
+    ipcRenderer.invoke('save-received-file', fileName, bytes, relativePath, targetDir),
+  listDirRecursive: (dirPath: string): Promise<Array<{ fullPath: string; relativePath: string; size: number }>> =>
+    ipcRenderer.invoke('list-dir-recursive', dirPath),
   showItemInFolder: (filePath: string): Promise<void> =>
     ipcRenderer.invoke('show-item-in-folder', filePath),
+  deleteLocalPaths: (paths: string[]): Promise<{ deleted: number }> =>
+    ipcRenderer.invoke('delete-local-paths', paths),
   listLocalDir: (dirPath?: string): Promise<{
     currentPath: string;
     parentPath: string | null;

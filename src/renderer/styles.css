@@ -884,9 +884,10 @@ body[data-theme-mode="dark"] .brand-wordmark { color: #f5f5f7; }
 .link-btn { background: none; border: none; color: var(--blue); font-size: 12px; cursor: pointer; }
 .tq-list { display: flex; flex-direction: column; gap: 8px; }
 .tq-item {
-  display: grid; grid-template-columns: 200px 1fr 110px; align-items: center; gap: 14px;
-  padding: 8px 10px; border: 1px solid #f1f5f9; border-radius: 8px; font-size: 12px;
+  display: grid; grid-template-columns: minmax(160px, 230px) 1fr auto; align-items: center; gap: 14px;
+  padding: 10px 12px; border: 1px solid #f1f5f9; border-radius: 8px; font-size: 12px;
 }
+.tq-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tq-bar-bg { height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
 .tq-bar-fill { height: 100%; background: var(--blue); border-radius: 999px; transition: width 0.2s; }
 .tq-bar-fill.done { background: var(--green); }
@@ -1103,7 +1104,7 @@ body[data-theme-mode="dark"] .brand-wordmark { color: #f5f5f7; }
 .st-muted { color: #6e6e73; }
 .enc-pill { background: rgba(52, 199, 89, 0.14); color: #1d7a36; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 
-.stage-container { flex: 1; position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; overflow: auto; background: #0f172a; }
+.stage-container { flex: 1; position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; overflow: auto; background: #f1f5f9; }
 .session-loading-mask {
   position: absolute; inset: 0; z-index: 10;
   background: radial-gradient(circle at 50% 45%, #f8fafc, #eef2f7);
@@ -1112,7 +1113,7 @@ body[data-theme-mode="dark"] .brand-wordmark { color: #f5f5f7; }
 .session-loading-mask strong { font-size: 15px; font-weight: 600; }
 .session-loading-mask span { font-size: 12px; color: #6e6e73; }
 .stage-container video { image-rendering: -webkit-optimize-contrast; }
-.stage-container.fit-mode video { width: 100%; height: 100%; object-fit: contain; }
+.stage-container.fit-mode video { width: 100%; height: 100%; object-fit: fill; }
 .stage-container.pixel-mode { align-items: flex-start; justify-content: flex-start; }
 .stage-container.pixel-mode video { width: auto; height: auto; max-width: none; max-height: none; }
 video { outline: none; }
@@ -1130,6 +1131,16 @@ video { outline: none; }
   border-radius: 999px; padding: 6px 11px; font-size: 11px; font-weight: 500; cursor: pointer;
 }
 .dock-btn:hover { background: rgba(118, 118, 128, 0.18); }
+.dock-btn.privacy-on {
+  background: var(--blue); color: #fff; font-weight: 600;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--blue) 35%, transparent);
+}
+.dock-btn.privacy-on:hover { background: var(--blue-hover); }
+.privacy-top-pill {
+  background: rgba(88, 86, 214, 0.14); color: #5856d6;
+  padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 4px;
+}
 .dock-btn.danger { background: #ff3b30; color: #fff; font-weight: 600; }
 
 .session-file-drawer {
@@ -1177,6 +1188,17 @@ video { outline: none; }
 .sfd-progress-track { width: 100%; height: 5px; border-radius: 99px; background: rgba(0, 122, 255, 0.14); overflow: hidden; }
 .sfd-progress-bar { height: 100%; width: 0%; border-radius: 99px; background: var(--accent, #007aff); transition: width 0.12s linear; }
 .sfd-status-path { font-size: 11px; color: #16a34a; word-break: break-all; }
+.tq-meta-row { display: flex; justify-content: flex-end; align-items: center; gap: 10px; white-space: nowrap; color: var(--text-sub); }
+.tq-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.tq-btn {
+  border: 1px solid var(--border); background: transparent; color: var(--text);
+  border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.tq-btn:hover { background: var(--fill-tertiary); }
+.tq-btn.danger { color: #ff3b30; border-color: rgba(255, 59, 48, 0.3); }
+.tq-btn.danger:hover { background: rgba(255, 59, 48, 0.1); }
+.icon-mini.danger { color: #ff3b30; }
+.icon-mini.danger:hover { background: rgba(255, 59, 48, 0.1); border-color: rgba(255, 59, 48, 0.3); }
 
 /* 弹窗 */
 .modal-backdrop {

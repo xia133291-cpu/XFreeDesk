@@ -14,6 +14,7 @@
         <strong id="sessPartnerName">远程设备</strong>
         <span id="sessPartnerId" class="st-muted">-</span>
         <span class="enc-pill"><i data-lucide="shield-check" class="ico-xs"></i> 已加密</span>
+        <span id="sessPrivacyBadge" class="privacy-top-pill hidden"><i data-lucide="eye-off" class="ico-xs"></i> 隐私屏已开启</span>
         <button id="tbToggleToolbar" class="tb-grip-btn" title="展开或隐藏控制工具栏">
           <i data-lucide="grip-vertical" class="ico-xs"></i>
           <span>工具栏</span>
@@ -65,7 +66,7 @@
       <button id="tbPasteFile" class="dock-btn" title="将本机已复制(Ctrl+C)的文件直接粘贴发送到对方"><i data-lucide="clipboard-paste" class="ico-xs"></i> 粘贴传文件</button>
       <button id="tbFileTransfer" class="dock-btn" title="选择文件发送"><i data-lucide="folder" class="ico-xs"></i> 文件</button>
       <button id="tbScreenshot" class="dock-btn" title="截取当前画面"><i data-lucide="camera" class="ico-xs"></i> 截图</button>
-      <button id="tbPrivacyScreen" class="dock-btn" title="开启/关闭被控端隐私屏保护"><i data-lucide="eye-off" class="ico-xs"></i> 隐私屏</button>
+      <button id="tbPrivacyScreen" class="dock-btn" title="开启/关闭被控端隐私屏保护"><i data-lucide="eye" class="ico-xs"></i> 隐私屏: 关</button>
       <button id="tbFullscreen" class="dock-btn" title="全屏"><i data-lucide="maximize-2" class="ico-xs"></i> 全屏</button>
       <select id="tbQualitySelect" class="dock-select" title="画质参考">
         <option value="native-ultra">画质: 超清画质</option>
@@ -103,7 +104,12 @@
         <strong>点击选择文件，或拖放到此处</strong>
         <span>支持多选 · 也可直接 Ctrl+V 粘贴本机复制的文件</span>
       </label>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <label class="tb-btn" for="fileInput" style="flex:1;justify-content:center;cursor:pointer;">选择文件</label>
+        <label class="tb-btn" for="folderInput" style="flex:1;justify-content:center;cursor:pointer;">选择文件夹</label>
+      </div>
       <input id="fileInput" type="file" multiple class="hidden" />
+      <input id="folderInput" type="file" webkitdirectory multiple class="hidden" />
       <div id="fileTransferStatus" class="sfd-status hidden"></div>
     </div>
   </div>

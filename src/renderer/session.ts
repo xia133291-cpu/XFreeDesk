@@ -26,6 +26,22 @@ let viewerPc: RTCPeerConnection | null = null;
 let controlChannel: RTCDataChannel | null = null;
 let mouseChannel: RTCDataChannel | null = null;
 let fileChannel: RTCDataChannel | null = null;
+const fileDataChannels: RTCDataChannel[] = [];
+let onMultiDataChunk: ((buf: Uint8Array) => void) | null = null;
+
+function registerFileDataLane(ch: RTCDataChannel): void {
+  ch.binaryType = 'arraybuffer';
+  if (!fileDataChannels.includes(ch)) fileDataChannels.push(ch);
+  ch.onmessage = (ev) => {
+    if (ev.data instanceof ArrayBuffer && onMultiDataChunk) {
+      onMultiDataChunk(new Uint8Array(ev.data));
+    }
+  };
+  ch.onclose = () => {
+    const i = fileDataChannels.indexOf(ch);
+    if (i !== -1) fileDataChannels.splice(i, 1);
+  };
+}
 let pendingIce: RTCIceCandidateInit[] = [];
 let statsTimer: number | null = null;
 let durationTimer: number | null = null;
@@ -71,6 +87,22 @@ function optimizeMediaSdp(sdp: string): string {
   return out;
 }
 
+let privacyActive = false;
+
+function syncPrivacyButtonUi(enabled: boolean): void {
+  privacyActive = enabled;
+  const btn = document.getElementById('tbPrivacyScreen');
+  if (btn) {
+    btn.classList.toggle('privacy-on', enabled);
+    btn.innerHTML = enabled
+      ? '<i data-lucide="eye-off" class="ico-xs"></i> 隐私屏: 已开启'
+      : '<i data-lucide="eye" class="ico-xs"></i> 隐私屏: 关';
+  }
+  const badge = document.getElementById('sessPrivacyBadge');
+  if (badge) badge.classList.toggle('hidden', !enabled);
+  (window as any).lucide?.createIcons();
+}
+
 function sendControl(ev: RemoteInputEvent): void {
   if (!$<HTMLInputElement>('tbEnableControl').checked) return;
   if (controlChannel && controlChannel.readyState === 'open') {
@@ -90,24 +122,77 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function updateFileTransferUi(name: string, sent: number, total: number, savedPath?: string): void {
+function formatSpeed(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return '0 KB/s';
+  if (bps < 1024 * 1024) return `${(bps / 1024).toFixed(0)} KB/s`;
+  return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`;
+}
+
+let activeFileCtrl: { name: string; sent: number; total: number; speedBps?: number; paused: boolean; cancelled: boolean } | null = null;
+
+function updateFileTransferUi(name: string, sent: number, total: number, savedPath?: string, speedBps?: number): void {
   const box = $('fileTransferStatus');
   box.classList.remove('hidden');
   const pct = total > 0 ? Math.min(100, Math.round((sent / total) * 100)) : 100;
+  const isTransferring = !savedPath && activeFileCtrl && !activeFileCtrl.cancelled && sent < total;
+  const rateStr = speedBps && speedBps > 0 ? ` · ${formatSpeed(speedBps)}` : '';
+  const statusLabel = activeFileCtrl?.cancelled
+    ? '已取消'
+    : savedPath
+      ? `已完成 · ${formatFileSize(total)}`
+      : activeFileCtrl?.paused
+        ? `已暂停 · ${pct}%`
+        : `${pct}% · ${formatFileSize(sent)} / ${formatFileSize(total)}${rateStr}`;
   box.innerHTML = `
     <div class="sfd-status-row">
       <strong title="${name}">${name}</strong>
-      <span>${savedPath ? '已完成' : `${pct}% · ${formatFileSize(total)}`}</span>
+      <span>${statusLabel}</span>
     </div>
     <div class="sfd-progress-track"><div class="sfd-progress-bar" style="width:${pct}%"></div></div>
+    ${
+      isTransferring
+        ? `<div class="tq-actions" style="margin-top:4px;justify-content:flex-end;">
+             <button type="button" id="btnDrawerPause" class="tq-btn">${activeFileCtrl?.paused ? '继续' : '暂停'}</button>
+             <button type="button" id="btnDrawerCancel" class="tq-btn danger">取消</button>
+           </div>`
+        : ''
+    }
     ${savedPath ? `<div class="sfd-status-path">已保存至: ${savedPath}</div>` : ''}
   `;
+  const pBtn = document.getElementById('btnDrawerPause');
+  if (pBtn && activeFileCtrl) {
+    pBtn.onclick = () => {
+      if (!activeFileCtrl) return;
+      activeFileCtrl.paused = !activeFileCtrl.paused;
+      updateFileTransferUi(activeFileCtrl.name, activeFileCtrl.sent, activeFileCtrl.total);
+    };
+  }
+  const cBtn = document.getElementById('btnDrawerCancel');
+  if (cBtn && activeFileCtrl) {
+    cBtn.onclick = () => {
+      if (!activeFileCtrl) return;
+      activeFileCtrl.cancelled = true;
+      activeFileCtrl.paused = false;
+      if (fileChannel && fileChannel.readyState === 'open') {
+        try { fileChannel.send(JSON.stringify({ type: 'file-cancel', name: activeFileCtrl.name })); } catch { /* ignore */ }
+      }
+      updateFileTransferUi(activeFileCtrl.name, activeFileCtrl.sent, activeFileCtrl.total);
+    };
+  }
+}
+
+function fastYield(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const mc = new MessageChannel();
+    mc.port1.onmessage = () => resolve();
+    mc.port2.postMessage(null);
+  });
 }
 
 async function waitChannelDrain(ch: RTCDataChannel, highWaterBytes: number): Promise<boolean> {
   if (ch.readyState !== 'open') return false;
   if (ch.bufferedAmount <= highWaterBytes) return true;
-  ch.bufferedAmountLowThreshold = Math.min(256 * 1024, Math.floor(highWaterBytes / 2));
+  ch.bufferedAmountLowThreshold = Math.min(2 * 1024 * 1024, Math.floor(highWaterBytes / 2));
   await new Promise<void>((resolve) => {
     let done = false;
     const finish = () => {
@@ -117,53 +202,217 @@ async function waitChannelDrain(ch: RTCDataChannel, highWaterBytes: number): Pro
       clearTimeout(timer);
       resolve();
     };
-    const timer = window.setTimeout(finish, 120);
+    const timer = window.setTimeout(finish, 25);
     ch.addEventListener('bufferedamountlow', finish, { once: true });
   });
   return ch.readyState === 'open';
 }
 
-async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPaste = false): Promise<void> {
+async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPaste = false, clipboardPreload = false, relativePath?: string): Promise<void> {
   if (!fileChannel || fileChannel.readyState !== 'open') {
-    showToast('文件通道尚未就绪', 'error');
+    if (!clipboardPreload) showToast('文件通道尚未就绪', 'error');
     return;
   }
-  showToast(clipboardPaste ? `正在传输粘贴文件：${name}` : `正在传输文件：${name}`, 'info');
-  if (!clipboardPaste) updateFileTransferUi(name, 0, bytes.byteLength);
-  fileChannel.send(JSON.stringify({ type: 'file-start', name, size: bytes.byteLength, clipboardPaste }));
-  const chunkSize = 16 * 1024;
+  if (!clipboardPreload) {
+    showToast(clipboardPaste ? `正在传输粘贴文件：${name}` : `正在传输文件：${name}`, 'info');
+  }
+  if (!clipboardPaste && !clipboardPreload) {
+    activeFileCtrl = { name, sent: 0, total: bytes.byteLength, speedBps: 0, paused: false, cancelled: false };
+    updateFileTransferUi(name, 0, bytes.byteLength);
+  }
+  const openLanes = fileDataChannels.filter((c) => c.readyState === 'open');
+  const useMulti = !clipboardPaste && !clipboardPreload && openLanes.length >= 2 && bytes.byteLength >= 256 * 1024;
+  fileChannel.send(JSON.stringify({ type: 'file-start', name, size: bytes.byteLength, multi: useMulti, clipboardPaste, clipboardPreload, relativePath }));
+  if (useMulti) {
+    const chunkSize = 56 * 1024;
+    const laneHighWater = 1024 * 1024;
+    let nextOffset = 0;
+    let completedBytes = 0;
+    let lastUiUpdate = 0;
+    let lastSpeedMs = performance.now();
+    let lastSpeedBytes = 0;
+    let aborted = false;
+
+    const runLane = async (lane: RTCDataChannel) => {
+      lane.bufferedAmountLowThreshold = 512 * 1024;
+      let lastYield = performance.now();
+      let failCount = 0;
+      while (!aborted) {
+        if (activeFileCtrl?.cancelled) { aborted = true; return; }
+        while (activeFileCtrl?.paused && !activeFileCtrl?.cancelled) {
+          if (lane.readyState !== 'open') { aborted = true; return; }
+          await new Promise((r) => setTimeout(r, 120));
+          lastSpeedMs = performance.now();
+          lastSpeedBytes = completedBytes;
+        }
+        if (activeFileCtrl?.cancelled || aborted) { aborted = true; return; }
+        if (lane.readyState !== 'open' || !fileChannel || fileChannel.readyState !== 'open') { aborted = true; return; }
+        const myOffset = nextOffset;
+        if (myOffset >= bytes.byteLength) return;
+        const myEnd = Math.min(bytes.byteLength, myOffset + chunkSize);
+        nextOffset = myEnd;
+
+        const frame = new Uint8Array(8 + (myEnd - myOffset));
+        new DataView(frame.buffer).setFloat64(0, myOffset, true);
+        frame.set(bytes.subarray(myOffset, myEnd), 8);
+
+        while (!aborted && lane.bufferedAmount > laneHighWater) {
+          if (lane.readyState !== 'open') { aborted = true; return; }
+          await new Promise<void>((resolve) => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              lane.removeEventListener('bufferedamountlow', finish);
+              clearTimeout(timer);
+              resolve();
+            };
+            const timer = window.setTimeout(finish, 25);
+            lane.addEventListener('bufferedamountlow', finish, { once: true });
+          });
+        }
+        if (aborted) return;
+
+        let sent = false;
+        while (!sent && !aborted) {
+          try {
+            lane.send(frame as unknown as ArrayBuffer);
+            sent = true;
+            failCount = 0;
+          } catch {
+            failCount += 1;
+            if (failCount >= 50) { aborted = true; return; }
+            await new Promise((r) => setTimeout(r, 20));
+          }
+        }
+        completedBytes += myEnd - myOffset;
+        if (activeFileCtrl) activeFileCtrl.sent = completedBytes;
+        const now = performance.now();
+        if (now - lastUiUpdate >= 200 || completedBytes >= bytes.byteLength) {
+          const dt = (now - lastSpeedMs) / 1000;
+          if (dt >= 0.2 && activeFileCtrl) {
+            activeFileCtrl.speedBps = (completedBytes - lastSpeedBytes) / dt;
+            lastSpeedMs = now;
+            lastSpeedBytes = completedBytes;
+          }
+          lastUiUpdate = now;
+          updateFileTransferUi(name, completedBytes, bytes.byteLength, undefined, activeFileCtrl?.speedBps);
+        }
+        if (now - lastYield >= 80) {
+          lastYield = now;
+          await fastYield();
+        }
+      }
+    };
+
+    await Promise.all(openLanes.map((l) => runLane(l)));
+    if (aborted || activeFileCtrl?.cancelled) {
+      if (!activeFileCtrl?.cancelled) showToast(`文件传输中断：${name}`, 'error');
+      return;
+    }
+    if (fileChannel.readyState === 'open') {
+      fileChannel.send(JSON.stringify({ type: 'file-end' }));
+    }
+    activeFileCtrl = null;
+    return;
+  }
+  const chunkSize = 60 * 1024;
   let offset = 0;
   let lastUiUpdate = 0;
-  let chunkCount = 0;
+  let lastSpeedMs = performance.now();
+  let lastSpeedBytes = 0;
+  let lastYield = lastSpeedMs;
+  let failCount = 0;
   while (offset < bytes.byteLength) {
-    if (!(await waitChannelDrain(fileChannel, 1024 * 1024))) {
-      showToast(`文件传输中断：${name}`, 'error');
+    if (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled) {
+      return;
+    }
+    while (!clipboardPaste && !clipboardPreload && activeFileCtrl?.paused && !activeFileCtrl?.cancelled) {
+      if (fileChannel.readyState !== 'open') return;
+      await new Promise((r) => setTimeout(r, 120));
+      lastSpeedMs = performance.now();
+      lastSpeedBytes = offset;
+    }
+    if (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled) return;
+    if (!(await waitChannelDrain(fileChannel, 4 * 1024 * 1024))) {
+      if (!clipboardPreload) showToast(`文件传输中断：${name}`, 'error');
       return;
     }
     const end = Math.min(bytes.byteLength, offset + chunkSize);
-    fileChannel.send(bytes.slice(offset, end).buffer);
-    offset = end;
-    chunkCount += 1;
-    const now = performance.now();
-    if (!clipboardPaste && (now - lastUiUpdate >= 80 || offset >= bytes.byteLength)) {
-      lastUiUpdate = now;
-      updateFileTransferUi(name, offset, bytes.byteLength);
+    try {
+      fileChannel.send(bytes.subarray(offset, end) as unknown as ArrayBuffer);
+      failCount = 0;
+    } catch {
+      failCount += 1;
+      if (failCount >= 50) {
+        if (!clipboardPreload) showToast(`文件发送失败：${name}`, 'error');
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      continue;
     }
-    if (chunkCount % 16 === 0) {
-      await new Promise((r) => setTimeout(r, 0));
+    offset = end;
+    if (!clipboardPaste && !clipboardPreload && activeFileCtrl) {
+      activeFileCtrl.sent = offset;
+    }
+    const now = performance.now();
+    if (!clipboardPaste && !clipboardPreload && (now - lastUiUpdate >= 200 || offset >= bytes.byteLength)) {
+      const dt = (now - lastSpeedMs) / 1000;
+      if (dt >= 0.2 && activeFileCtrl) {
+        activeFileCtrl.speedBps = (offset - lastSpeedBytes) / dt;
+        lastSpeedMs = now;
+        lastSpeedBytes = offset;
+      }
+      lastUiUpdate = now;
+      updateFileTransferUi(name, offset, bytes.byteLength, undefined, activeFileCtrl?.speedBps);
+    }
+    if (now - lastYield >= 100) {
+      lastYield = now;
+      await fastYield();
     }
   }
   if (fileChannel.readyState === 'open') {
     fileChannel.send(JSON.stringify({ type: 'file-end' }));
+  }
+  if (!clipboardPaste && !clipboardPreload) activeFileCtrl = null;
+}
+
+let lastPreloadedFileSig = '';
+let preloadInFlight = false;
+
+async function syncLocalClipboardFilesToRemote(): Promise<void> {
+  if (preloadInFlight || !fileChannel || fileChannel.readyState !== 'open') return;
+  preloadInFlight = true;
+  try {
+    const files = await window.remoteApi.readClipboardFiles();
+    if (!files || files.length === 0) return;
+    const sig = files.map((f) => `${f.name}:${f.size}`).join('|');
+    if (sig === lastPreloadedFileSig) return;
+    for (const f of files) {
+      await streamFileToRemote(f.name, f.bytes, false, true);
+    }
+    lastPreloadedFileSig = sig;
+  } finally {
+    preloadInFlight = false;
   }
 }
 
 async function pasteClipboardFilesOrText(): Promise<boolean> {
   const files = await window.remoteApi.readClipboardFiles();
   if (files && files.length > 0) {
-    for (const f of files) {
-      await streamFileToRemote(f.name, f.bytes, true);
+    const sig = files.map((f) => `${f.name}:${f.size}`).join('|');
+    if (sig === lastPreloadedFileSig) {
+      sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
+      sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
+      sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
+      sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
+      showToast(`已粘贴文件：${files[0].name}`, 'success');
+      return true;
     }
+    for (const f of files) {
+      await streamFileToRemote(f.name, f.bytes, true, false);
+    }
+    lastPreloadedFileSig = sig;
     return true;
   }
   return false;
@@ -184,14 +433,54 @@ function getIceServers(): RTCIceServer[] {
 function setupFileChannel(ch: RTCDataChannel): void {
   ch.binaryType = 'arraybuffer';
   fileChannel = ch;
-  let incomingMeta: { name: string; size: number } | null = null;
+  let incomingMeta: { name: string; size: number; multi?: boolean; relativePath?: string } | null = null;
   let chunks: Uint8Array[] = [];
+  let multiBuffer: Uint8Array | null = null;
   let received = 0;
+  let endRequested = false;
+  let finalizing = false;
+
+  const finalizeIncoming = async () => {
+    if (!incomingMeta || finalizing) return;
+    finalizing = true;
+    const meta = incomingMeta;
+    let merged: Uint8Array;
+    if (multiBuffer) {
+      merged = multiBuffer;
+    } else {
+      merged = new Uint8Array(received);
+      let offset = 0;
+      for (const c of chunks) { merged.set(c, offset); offset += c.byteLength; }
+    }
+    incomingMeta = null;
+    multiBuffer = null;
+    chunks = [];
+    endRequested = false;
+    finalizing = false;
+    const savedPath = await window.remoteApi.saveReceivedFile(meta.name, merged, meta.relativePath);
+    ch.send(JSON.stringify({ type: 'file-saved', path: savedPath, name: meta.name }));
+    showToast(`已接收文件至下载目录：${meta.name}`, 'success');
+  };
+
+  onMultiDataChunk = (frame: Uint8Array) => {
+    if (!incomingMeta || !multiBuffer || frame.byteLength <= 8) return;
+    const offset = new DataView(frame.buffer, frame.byteOffset, 8).getFloat64(0, true);
+    const payload = frame.subarray(8);
+    if (offset >= 0 && offset + payload.byteLength <= multiBuffer.byteLength) {
+      multiBuffer.set(payload, offset);
+    }
+    received += payload.byteLength;
+    if (endRequested && received >= incomingMeta.size) {
+      void finalizeIncoming();
+    }
+  };
 
   ch.onmessage = async (ev) => {
     if (typeof ev.data === 'string') {
       const msg = JSON.parse(ev.data);
-      if (msg.type === 'paste-ready') {
+      if (msg.type === 'clipboard-file-ready') {
+        showToast(`已同步剪贴板文件至远端：${msg.name}（可直接右键粘贴）`, 'success');
+      } else if (msg.type === 'paste-ready') {
         sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
         sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
         sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
@@ -201,18 +490,17 @@ function setupFileChannel(ch: RTCDataChannel): void {
         updateFileTransferUi(msg.name || '文件', 1, 1, msg.path);
         showToast(`对方已保存文件：${msg.name}`, 'success');
       } else if (msg.type === 'file-start') {
-        incomingMeta = { name: msg.name, size: msg.size };
+        incomingMeta = { name: msg.name, size: msg.size, multi: Boolean(msg.multi), relativePath: typeof msg.relativePath === 'string' ? msg.relativePath : undefined };
         chunks = [];
+        multiBuffer = incomingMeta.multi && msg.size > 0 ? new Uint8Array(msg.size) : null;
         received = 0;
+        endRequested = false;
+        finalizing = false;
       } else if (msg.type === 'file-end' && incomingMeta) {
-        const merged = new Uint8Array(received);
-        let offset = 0;
-        for (const c of chunks) { merged.set(c, offset); offset += c.byteLength; }
-        const savedPath = await window.remoteApi.saveReceivedFile(incomingMeta.name, merged);
-        ch.send(JSON.stringify({ type: 'file-saved', path: savedPath, name: incomingMeta.name }));
-        showToast(`已接收文件至下载目录：${incomingMeta.name}`, 'success');
-        incomingMeta = null;
-        chunks = [];
+        endRequested = true;
+        if (!multiBuffer || received >= incomingMeta.size) {
+          await finalizeIncoming();
+        }
       }
       return;
     }
@@ -239,6 +527,8 @@ async function handleOffer(sdp: string): Promise<void> {
         const msg = JSON.parse(m.data);
         if (msg.type === 'cursor-shape') {
           $<HTMLVideoElement>('remoteVideo').style.cursor = msg.shape || 'default';
+        } else if (msg.type === 'privacy-screen-state') {
+          syncPrivacyButtonUi(Boolean(msg.enabled));
         } else if (msg.type === 'displays-info') {
           const sel = $<HTMLSelectElement>('tbDisplaySelect');
           if (msg.displays.length > 1) {
@@ -254,6 +544,8 @@ async function handleOffer(sdp: string): Promise<void> {
       mouseChannel = ev.channel;
     } else if (ev.channel.label === 'file-transfer') {
       setupFileChannel(ev.channel);
+    } else if (ev.channel.label.startsWith('file-data-')) {
+      registerFileDataLane(ev.channel);
     }
   };
 
@@ -394,15 +686,19 @@ function getNormalizedVideoCoords(e: MouseEvent): { xNorm: number; yNorm: number
   const video = $<HTMLVideoElement>('remoteVideo');
   if (!video.videoWidth || !video.videoHeight) return null;
   const rect = video.getBoundingClientRect();
-  const videoAspect = video.videoWidth / video.videoHeight;
-  const elemAspect = rect.width / rect.height;
+  if (!rect.width || !rect.height) return null;
+  const fitObj = getComputedStyle(video).objectFit;
   let renderW = rect.width, renderH = rect.height, offsetX = 0, offsetY = 0;
-  if (elemAspect > videoAspect) {
-    renderW = rect.height * videoAspect;
-    offsetX = (rect.width - renderW) / 2;
-  } else {
-    renderH = rect.width / videoAspect;
-    offsetY = (rect.height - renderH) / 2;
+  if (fitObj === 'contain') {
+    const videoAspect = video.videoWidth / video.videoHeight;
+    const elemAspect = rect.width / rect.height;
+    if (elemAspect > videoAspect) {
+      renderW = rect.height * videoAspect;
+      offsetX = (rect.width - renderW) / 2;
+    } else {
+      renderH = rect.width / videoAspect;
+      offsetY = (rect.height - renderH) / 2;
+    }
   }
   const x = (e.clientX - rect.left - offsetX) / renderW;
   const y = (e.clientY - rect.top - offsetY) / renderH;
@@ -460,12 +756,11 @@ function bindEvents(): void {
   $<HTMLSelectElement>('tbQualitySelect').onchange = (e) => {
     sendSessionCommand({ type: 'quality-change', preset: (e.target as HTMLSelectElement).value as QualityPresetId });
   };
-  let privacyActive = false;
   $('tbPrivacyScreen').onclick = () => {
-    privacyActive = !privacyActive;
-    $('tbPrivacyScreen').classList.toggle('active', privacyActive);
-    sendSessionCommand({ type: 'privacy-screen-toggle', enabled: privacyActive });
-    showToast(privacyActive ? '已为远端开启隐私屏保护' : '已关闭远端隐私屏保护', 'info');
+    const next = !privacyActive;
+    syncPrivacyButtonUi(next);
+    sendSessionCommand({ type: 'privacy-screen-toggle', enabled: next });
+    showToast(next ? '已为远端开启隐私屏保护' : '已关闭远端隐私屏保护', 'info');
   };
   $('tbSyncClipboard').onclick = async () => {
     const text = await window.remoteApi.readClipboard();
@@ -486,10 +781,16 @@ function bindEvents(): void {
     if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
       const buf = new Uint8Array(await file.arrayBuffer());
-      await streamFileToRemote(file.name, buf);
+      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || undefined;
+      await streamFileToRemote(file.name, buf, false, false, rel);
     }
   };
   $<HTMLInputElement>('fileInput').onchange = async (e) => {
+    const input = e.target as HTMLInputElement;
+    await sendFileList(input.files);
+    input.value = '';
+  };
+  $<HTMLInputElement>('folderInput').onchange = async (e) => {
     const input = e.target as HTMLInputElement;
     await sendFileList(input.files);
     input.value = '';
@@ -540,11 +841,20 @@ function bindEvents(): void {
     if (mouseChannel && mouseChannel.readyState === 'open') mouseChannel.send(payload);
     else if (controlChannel && controlChannel.readyState === 'open') controlChannel.send(payload);
   });
+  window.addEventListener('focus', () => {
+    void syncLocalClipboardFilesToRemote();
+  });
+  video.addEventListener('mouseenter', () => {
+    void syncLocalClipboardFilesToRemote();
+  });
   video.addEventListener('mousedown', (e) => {
     video.focus();
     const c = getNormalizedVideoCoords(e);
     if (!c) return;
     const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+    if (btn === 'right') {
+      void syncLocalClipboardFilesToRemote();
+    }
     sendControl({ type: 'mouse-down', button: btn, ...c });
   });
   video.addEventListener('mouseup', (e) => {
@@ -611,6 +921,17 @@ window.remoteApi.onSessionSignal(async (msg) => {
       try { await viewerPc.addIceCandidate(msg.candidate); } catch { /* ignore */ }
     } else {
       pendingIce.push(msg.candidate);
+    }
+    return;
+  }
+  if (msg.type === 'open-file-drawer') {
+    $('fileDrawer').classList.remove('hidden');
+    return;
+  }
+  if (msg.type === 'throttle-video') {
+    if (controlChannel && controlChannel.readyState === 'open') {
+      const preset = msg.active ? 'smooth-low' : ($<HTMLSelectElement>('tbQualitySelect').value || 'native-ultra');
+      controlChannel.send(JSON.stringify({ type: 'quality-change', preset }));
     }
     return;
   }

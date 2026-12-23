@@ -102,9 +102,13 @@ a { text-decoration: none; color: inherit; }
 }
 .version-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #34c759; }
 
+.hero-pain {
+  font-size: 14.5px; font-weight: 500; color: var(--muted);
+  margin: 0 auto 10px; max-width: 680px;
+}
 .hero h1 {
-  font-size: clamp(32px, 5vw, 52px);
-  line-height: 1.15; font-weight: 700; letter-spacing: -0.025em;
+  font-size: clamp(28px, 4.2vw, 44px);
+  line-height: 1.22; font-weight: 700; letter-spacing: -0.025em;
 }
 .hero-desc {
   max-width: 660px; margin: 18px auto 0; font-size: 16px; color: var(--muted); line-height: 1.7;
@@ -302,10 +306,15 @@ a { text-decoration: none; color: inherit; }
 .sv-drawer-prog span { display: block; font-weight: 600; margin-bottom: 4px; }
 .sv-bar { height: 4px; background: rgba(0, 122, 255, 0.15); border-radius: 99px; overflow: hidden; }
 .sv-bar i { display: block; height: 100%; background: var(--blue); }
-.direct-ui-stack { margin-top: 44px; display: flex; flex-direction: column; gap: 28px; }
-.direct-ui-win { margin: 0 auto !important; width: 100%; max-width: 1040px; }
-.sv-canvas-tall { min-height: 230px; }
-.direct-files-wrap { padding: 20px; background: #f6f8fb; }
+.direct-ui-grid {
+  margin-top: 40px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: stretch;
+}
+.direct-ui-win { margin: 0 !important; width: 100%; display: flex; flex-direction: column; }
+.sv-canvas-tall { min-height: 200px; flex: 1; }
+.direct-files-wrap { padding: 16px; background: #f6f8fb; flex: 1; display: flex; align-items: center; }
+.direct-files-wrap .sw-dual-mock { width: 100%; }
+@media (max-width: 960px) { .direct-ui-grid { grid-template-columns: 1fr; } }
 
 /* 通用区块 */
 .section { padding: 72px 24px; }

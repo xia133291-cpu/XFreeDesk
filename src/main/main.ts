@@ -1,0 +1,811 @@
+import { spawn, ChildProcess } from 'child_process';
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  desktopCapturer,
+  ipcMain,
+  Menu,
+  screen,
+  shell,
+  systemPreferences,
+  Tray,
+} from 'electron';
+import { autoUpdater } from 'electron-updater';
+import * as dgram from 'dgram';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { startSignalingServer, SignalingServerHandle } from '../server/signaling';
+import { ConfigStore } from './configStore';
+import { InputController } from './inputController';
+import type { AppSettings, DisplaySourceInfo, RemoteInputEvent, SavedDevice } from '../shared/types';
+
+let mainWindow: BrowserWindow | null = null;
+let sessionWindow: BrowserWindow | null = null;
+let hostHudWindow: BrowserWindow | null = null;
+let captureProc: ChildProcess | null = null;
+let tray: Tray | null = null;
+let signalingHandle: SignalingServerHandle | null = null;
+let configStore: ConfigStore;
+const inputController = new InputController();
+inputController.onCursorShape = (shape) => {
+  mainWindow?.webContents.send('host-cursor-shape', shape);
+};
+
+function getLanIpv4Addresses(): string[] {
+  const nets = os.networkInterfaces();
+  const ips: string[] = [];
+  for (const entries of Object.values(nets)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.family === 'IPv4' && !entry.internal) {
+        ips.push(entry.address);
+      }
+    }
+  }
+  return ips.length > 0 ? ips : ['127.0.0.1'];
+}
+
+function createWindow(): void {
+  const appIconPath = path.join(__dirname, '..', '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+  mainWindow = new BrowserWindow({
+    width: 1120,
+    height: 740,
+    minWidth: 920,
+    minHeight: 620,
+    backgroundColor: '#f5f5f7',
+    title: 'XFreeDesk — 原画质远程控制',
+    icon: appIconPath,
+    frame: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  mainWindow.webContents.on('render-process-gone', (_ev, details) => {
+    console.error('[mainWindow] render-process-gone:', details.reason, details.exitCode);
+    if (mainWindow && !mainWindow.isDestroyed() && details.reason !== 'clean-exit') {
+      mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+    }
+  });
+}
+
+app.setName('XFreeDesk');
+if (process.platform === 'win32') {
+  app.setAppUserModelId('cn.xfreedesk.app');
+}
+
+app.whenReady().then(async () => {
+  configStore = new ConfigStore();
+  const cfg = configStore.get();
+  if (cfg.signalingUrl.includes('127.0.0.1:9420') || cfg.signalingUrl.includes('localhost:9420')) {
+    try {
+      signalingHandle = await startSignalingServer(9420);
+    } catch {
+      // Port may already be in use by a standalone signaling server; safe to ignore
+    }
+  }
+  createWindow();
+  setupAutoUpdater();
+  if (process.platform === 'win32') {
+    setTimeout(() => inputController.start(), 1500);
+  }
+
+  try {
+    const trayIcon = path.join(__dirname, '..', '..', 'assets', 'icon.png');
+    tray = new Tray(trayIcon);
+    tray.setToolTip('XFreeDesk — 原画质远程控制');
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: '显示 XFreeDesk', click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+        { type: 'separator' },
+        { label: '退出', click: () => app.quit() },
+      ])
+    );
+    tray.on('double-click', () => {
+      mainWindow?.show();
+      mainWindow?.focus();
+    });
+  } catch {
+    // ignore tray init failure on headless environments
+  }
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+function showHostHud(viewerName: string, viewerId: string): void {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const width = 344;
+  const height = 64;
+  const x = wa.x + wa.width - width - 16;
+  const y = wa.y + 16;
+
+  if (hostHudWindow && !hostHudWindow.isDestroyed()) {
+    hostHudWindow.close();
+    hostHudWindow = null;
+  }
+
+  hostHudWindow = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    frame: false,
+    transparent: false,
+    backgroundColor: '#ffffff',
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    focusable: false,
+    hasShadow: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  hostHudWindow.setAlwaysOnTop(true, 'screen-saver');
+
+  const safeName = viewerName.replace(/[<>&"']/g, '');
+  const safeId = viewerId.replace(/[<>&"']/g, '');
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body{width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;background:#ffffff;overflow:hidden;user-select:none}
+    .hud{width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 0 14px;border:1px solid rgba(0,0,0,0.08);background:#ffffff}
+    .left{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+    .dot{width:8px;height:8px;border-radius:50%;background:#34c759;box-shadow:0 0 0 3px rgba(52,199,89,0.2);flex-shrink:0}
+    .title{font-size:12px;font-weight:600;color:#1d1d1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sub{font-size:11px;color:#6e6e73;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+    .btn-kick{background:#ff3b30;color:#fff;border:none;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:600;cursor:pointer}
+    .btn-kick:hover{background:#e03126}
+    .btn-close{width:24px;height:24px;border-radius:999px;border:none;background:rgba(118,118,128,0.12);color:#6e6e73;font-size:14px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+    .btn-close:hover{background:rgba(118,118,128,0.22);color:#1d1d1f}
+  </style></head><body>
+    <div class="hud">
+      <div class="left">
+        <span class="dot"></span>
+        <div style="min-width:0">
+          <div class="title">正在被 ${safeName} 远程控制</div>
+          <div class="sub">控制端识别码：${safeId}</div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn-kick" id="btnKick">断开</button>
+        <button class="btn-close" id="btnCloseHud" title="隐藏提示">×</button>
+      </div>
+    </div>
+    <script>
+      document.getElementById('btnKick').onclick = () => {
+        window.remoteApi && window.remoteApi.hudDisconnectHost && window.remoteApi.hudDisconnectHost();
+      };
+      document.getElementById('btnCloseHud').onclick = () => {
+        window.remoteApi && window.remoteApi.hideHostHud && window.remoteApi.hideHostHud();
+      };
+    </script>
+  </body></html>`;
+
+  hostHudWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+  hostHudWindow.on('closed', () => { hostHudWindow = null; });
+}
+
+function hideHostHud(): void {
+  if (hostHudWindow && !hostHudWindow.isDestroyed()) {
+    hostHudWindow.close();
+  }
+  hostHudWindow = null;
+}
+
+let autoUpdaterInitialized = false;
+let pendingAutoDownload = false;
+let lastAvailableVersion: string | null = null;
+
+function setupAutoUpdater(): void {
+  if (autoUpdaterInitialized) return;
+  autoUpdaterInitialized = true;
+
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  const sendUpdateStatus = (payload: Record<string, unknown>) => {
+    mainWindow?.webContents.send('update-status', payload);
+  };
+  autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }));
+  autoUpdater.on('update-available', (info) => {
+    lastAvailableVersion = info.version;
+    sendUpdateStatus({ state: 'available', version: info.version });
+    if (pendingAutoDownload) {
+      pendingAutoDownload = false;
+      autoUpdater.downloadUpdate().catch((err) => {
+        sendUpdateStatus({ state: 'error', message: err?.message || '下载更新失败' });
+      });
+    }
+  });
+  autoUpdater.on('update-not-available', (info) => {
+    lastAvailableVersion = null;
+    pendingAutoDownload = false;
+    sendUpdateStatus({ state: 'not-available', version: info.version });
+  });
+  autoUpdater.on('download-progress', (p) => sendUpdateStatus({ state: 'progress', percent: Math.round(p.percent) }));
+  autoUpdater.on('update-downloaded', (info) => sendUpdateStatus({ state: 'downloaded', version: info.version }));
+  autoUpdater.on('error', (err) => {
+    lastAvailableVersion = null;
+    pendingAutoDownload = false;
+    sendUpdateStatus({ state: 'error', message: err?.message || '检查更新失败' });
+  });
+}
+
+app.on('window-all-closed', async () => {
+  inputController.stop();
+  stopNativeCaptureProc();
+  if (signalingHandle) {
+    await signalingHandle.close();
+    signalingHandle = null;
+  }
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+let cachedDeviceModel: string | null = null;
+function getHardwareModel(): string {
+  if (cachedDeviceModel) return cachedDeviceModel;
+  const fallback = process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows PC' : os.platform();
+  try {
+    const { execFileSync } = require('child_process') as typeof import('child_process');
+    if (process.platform === 'win32') {
+      const out = execFileSync('reg', ['query', 'HKLM\\HARDWARE\\DESCRIPTION\\System\\BIOS'], {
+        windowsHide: true,
+        timeout: 1200,
+        encoding: 'utf8',
+      });
+      const pick = (key: string): string => {
+        const m = out.match(new RegExp(`${key}\\s+REG_SZ\\s+(.+)`));
+        return m ? m[1].trim() : '';
+      };
+      const prod = pick('SystemProductName');
+      const family = pick('SystemFamily');
+      const ver = pick('SystemVersion');
+      const mfg = pick('SystemManufacturer');
+      const bad = /^(none|null|n\/a|unknown|0+|1\.0|to be filled|system product name|system version|default string|o\.e\.m\.)$/i;
+      const isGood = (s: string) => Boolean(s) && !bad.test(s) && !/to be filled|default string|o\.e\.m\./i.test(s);
+      let model = '';
+      if (isGood(ver) && (ver.length > prod.length || /lenovo|thinkpad|xiaoxin|yoga|legion|rog|asus|hp|dell|mac|surface/i.test(ver))) {
+        model = ver;
+      } else if (isGood(family) && family.length > prod.length) {
+        model = family;
+      } else if (isGood(prod)) {
+        model = prod;
+      }
+      if (model && isGood(mfg) && !model.toLowerCase().includes(mfg.split(' ')[0].toLowerCase())) {
+        model = `${mfg.split(' ')[0]} ${model}`;
+      }
+      cachedDeviceModel = model || fallback;
+      return cachedDeviceModel;
+    }
+    if (process.platform === 'darwin') {
+      const out = execFileSync('sysctl', ['-n', 'hw.model'], { timeout: 1000, encoding: 'utf8' }).trim();
+      cachedDeviceModel = out || fallback;
+      return cachedDeviceModel;
+    }
+  } catch {
+    // ignore hardware query failure
+  }
+  cachedDeviceModel = fallback;
+  return cachedDeviceModel;
+}
+
+ipcMain.handle('get-platform-info', () => {
+  const screenPermission =
+    process.platform === 'darwin'
+      ? systemPreferences.getMediaAccessStatus('screen')
+      : 'granted';
+  return { platform: process.platform, screenPermission, deviceModel: getHardwareModel() };
+});
+
+ipcMain.handle('get-settings', () => configStore.get());
+ipcMain.handle('update-settings', (_ev, partial: Partial<AppSettings>) => configStore.update(partial));
+ipcMain.handle('refresh-password', () => configStore.refreshPassword());
+ipcMain.handle('upsert-saved-device', (_ev, device: SavedDevice) => configStore.upsertSavedDevice(device));
+ipcMain.handle('remove-saved-device', (_ev, deviceId: string) => configStore.removeSavedDevice(deviceId));
+
+ipcMain.handle('get-displays', async (): Promise<DisplaySourceInfo[]> => {
+  const displays = screen.getAllDisplays();
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: 320, height: 180 },
+  });
+
+  return sources.map((src, index) => {
+    const matched =
+      displays.find((d) => String(d.id) === src.display_id) ||
+      displays[index] ||
+      screen.getPrimaryDisplay();
+
+    const scaleFactor = matched.scaleFactor || 1;
+    const width = matched.bounds.width;
+    const height = matched.bounds.height;
+
+    return {
+      id: src.id,
+      name: src.name,
+      displayId: String(matched.id),
+      width,
+      height,
+      scaleFactor,
+      physicalWidth: Math.round(width * scaleFactor),
+      physicalHeight: Math.round(height * scaleFactor),
+      thumbnailDataUrl: src.thumbnail.toDataURL(),
+    };
+  });
+});
+
+ipcMain.handle('start-local-signaling', async (_event, port: number) => {
+  if (signalingHandle) {
+    await signalingHandle.close();
+    signalingHandle = null;
+  }
+  signalingHandle = await startSignalingServer(port || 9420);
+  const ips = getLanIpv4Addresses();
+  return {
+    port: signalingHandle.port,
+    urls: ips.map((ip) => `ws://${ip}:${signalingHandle!.port}`),
+  };
+});
+
+ipcMain.handle('open-external', (_ev, url: string) => {
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    shell.openExternal(url);
+  }
+});
+
+ipcMain.on('window-minimize', (ev) => {
+  BrowserWindow.fromWebContents(ev.sender)?.minimize();
+});
+
+ipcMain.on('window-maximize-toggle', (ev) => {
+  const win = BrowserWindow.fromWebContents(ev.sender);
+  if (!win) return;
+  if (win.isMaximized()) win.unmaximize();
+  else win.maximize();
+});
+
+ipcMain.on('window-close', (ev) => {
+  BrowserWindow.fromWebContents(ev.sender)?.close();
+});
+
+let pendingSessionConfig: Record<string, unknown> | null = null;
+let pendingSessionSignals: unknown[] = [];
+
+ipcMain.handle('open-session-window', (_ev, info: Record<string, unknown>) => {
+  pendingSessionConfig = info;
+  pendingSessionSignals = [];
+  if (sessionWindow && !sessionWindow.isDestroyed()) {
+    sessionWindow.focus();
+    sessionWindow.webContents.send('session-signal', { type: 'session-init', config: info });
+    return;
+  }
+  const appIcon = path.join(__dirname, '..', '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+  sessionWindow = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 600,
+    frame: false,
+    titleBarStyle: 'hidden',
+    backgroundColor: '#000000',
+    icon: appIcon,
+    title: `XFreeDesk — ${String(info.hostName || '远程桌面')}`,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  sessionWindow.loadFile(path.join(__dirname, '..', 'renderer', 'session.html'));
+  sessionWindow.webContents.once('did-finish-load', () => {
+    if (!sessionWindow || sessionWindow.isDestroyed()) return;
+    if (pendingSessionConfig) {
+      sessionWindow.webContents.send('session-signal', { type: 'session-init', config: pendingSessionConfig });
+    }
+    while (pendingSessionSignals.length > 0) {
+      sessionWindow.webContents.send('session-signal', pendingSessionSignals.shift());
+    }
+  });
+  sessionWindow.on('closed', () => {
+    sessionWindow = null;
+    pendingSessionSignals = [];
+    mainWindow?.webContents.send('session-ended-notify', null);
+  });
+});
+
+ipcMain.on('focus-main-window', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
+
+ipcMain.on('close-session-window', () => {
+  if (sessionWindow && !sessionWindow.isDestroyed()) {
+    sessionWindow.close();
+  }
+});
+
+ipcMain.on('session-signal-to-viewer', (_ev, msg: unknown) => {
+  if (sessionWindow && !sessionWindow.isDestroyed()) {
+    if (sessionWindow.webContents.isLoading()) {
+      pendingSessionSignals.push(msg);
+    } else {
+      sessionWindow.webContents.send('session-signal', msg);
+    }
+  } else {
+    pendingSessionSignals.push(msg);
+  }
+});
+
+ipcMain.on('session-signal-to-host', (_ev, msg: unknown) => {
+  mainWindow?.webContents.send('session-signal-out', msg);
+});
+
+ipcMain.on('session-ended', (_ev, record: unknown) => {
+  mainWindow?.webContents.send('session-ended-notify', record);
+});
+
+ipcMain.handle('show-host-hud', (_ev, info: { viewerName: string; viewerId: string }) => {
+  showHostHud(info?.viewerName || '远程设备', info?.viewerId || '');
+});
+
+ipcMain.handle('hide-host-hud', () => {
+  hideHostHud();
+});
+
+ipcMain.on('hud-disconnect-host', () => {
+  mainWindow?.webContents.send('host-force-disconnect');
+  hideHostHud();
+});
+
+ipcMain.handle('get-app-version', () => app.getVersion());
+
+ipcMain.handle('check-for-updates', async () => {
+  if (!app.isPackaged) {
+    return { ok: false, devMode: true, message: '开发模式下请使用打包后的客户端检查更新' };
+  }
+  pendingAutoDownload = false;
+  await autoUpdater.checkForUpdates();
+  return { ok: true };
+});
+
+ipcMain.handle('download-update', async () => {
+  if (!app.isPackaged) {
+    return { ok: false, devMode: true, message: '开发模式下请使用打包后的客户端在线更新' };
+  }
+  if (!lastAvailableVersion) {
+    pendingAutoDownload = true;
+    await autoUpdater.checkForUpdates();
+  } else {
+    await autoUpdater.downloadUpdate();
+  }
+  return { ok: true };
+});
+
+ipcMain.handle('install-update', () => {
+  setImmediate(() => {
+    autoUpdater.quitAndInstall(true, true);
+  });
+});
+
+ipcMain.handle('send-wol', (_ev, macAddress: string) => {
+  const cleanMac = macAddress.replace(/[^a-fA-F0-9]/g, '');
+  if (cleanMac.length !== 12) {
+    throw new Error('MAC 地址格式无效（需 12 位十六进制字符）');
+  }
+  const macBytes = Buffer.from(cleanMac, 'hex');
+  const packet = Buffer.alloc(6 + 16 * 6, 0xff);
+  for (let i = 0; i < 16; i++) {
+    macBytes.copy(packet, 6 + i * 6);
+  }
+  return new Promise<void>((resolve, reject) => {
+    const socket = dgram.createSocket('udp4');
+    socket.once('error', (err) => {
+      socket.close();
+      reject(err);
+    });
+    socket.bind(() => {
+      socket.setBroadcast(true);
+      socket.send(packet, 0, packet.length, 9, '255.255.255.255', (err) => {
+        socket.close();
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+  });
+});
+
+ipcMain.handle('stop-local-signaling', async () => {
+  if (signalingHandle) {
+    await signalingHandle.close();
+    signalingHandle = null;
+  }
+});
+
+function stopNativeCaptureProc(): void {
+  if (captureProc) {
+    const p = captureProc;
+    captureProc = null;
+    try { p.stdin?.end(); } catch { /* ignore */ }
+    setTimeout(() => {
+      try { if (!p.killed) p.kill(); } catch { /* ignore */ }
+    }, 300);
+  }
+}
+
+ipcMain.handle('start-native-capture', async (_ev, opts: { displayId: string; maxFrameRate: number }) => {
+  stopNativeCaptureProc();
+  if (process.platform !== 'win32') return { ok: false };
+  const unpacked = path.join(__dirname, '..', '..', 'assets', 'bin', 'win32', 'XFreeDeskCapture.exe').replace('app.asar', 'app.asar.unpacked');
+  if (!fs.existsSync(unpacked)) return { ok: false };
+
+  const displays = screen.getAllDisplays();
+  const target = displays.find((d) => String(d.id) === opts.displayId) || screen.getPrimaryDisplay();
+  const scale = target.scaleFactor || 1;
+  const monX = Math.round(target.bounds.x * scale);
+  const monY = Math.round(target.bounds.y * scale);
+  const port = 19500 + Math.floor(Math.random() * 400);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const proc = spawn(
+      unpacked,
+      ['--port', String(port), '--x', String(monX), '--y', String(monY), '--fps', String(opts.maxFrameRate || 60)],
+      { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }
+    );
+    captureProc = proc;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        stopNativeCaptureProc();
+        resolve({ ok: false });
+      }
+    }, 6000);
+
+    proc.stdout?.on('data', (d) => {
+      const line = d.toString();
+      const m = line.match(/READY:(\d+):(\d+):(\d+)/);
+      if (m && !settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ ok: true, port: Number(m[1]), width: Number(m[2]), height: Number(m[3]) });
+      }
+    });
+    proc.on('exit', () => {
+      if (captureProc === proc) captureProc = null;
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ ok: false });
+      }
+    });
+  });
+});
+
+ipcMain.handle('stop-native-capture', () => {
+  stopNativeCaptureProc();
+});
+
+ipcMain.handle('input-start', (_event, displayId: string) => {
+  const displays = screen.getAllDisplays();
+  const target = displays.find((d) => String(d.id) === displayId) || screen.getPrimaryDisplay();
+  inputController.setTargetBounds({
+    x: target.bounds.x,
+    y: target.bounds.y,
+    width: target.bounds.width,
+    height: target.bounds.height,
+    scaleFactor: target.scaleFactor || 1,
+  });
+  inputController.start();
+  inputController.setCursorHidden(true);
+});
+
+ipcMain.handle('input-stop', () => {
+  inputController.setCursorHidden(false);
+});
+
+ipcMain.on('input-event', (_event, payload: RemoteInputEvent) => {
+  if (payload.type === 'clipboard-sync') {
+    clipboard.writeText(payload.text);
+    return;
+  }
+  inputController.handleEvent(payload);
+});
+
+ipcMain.handle('read-clipboard', () => clipboard.readText());
+ipcMain.handle('write-clipboard', (_ev, text: string) => {
+  clipboard.writeText(text);
+});
+
+ipcMain.handle('read-clipboard-files', async () => {
+  const { execFile } = await import('child_process');
+  const readPaths = (): Promise<string[]> =>
+    new Promise((resolve) => {
+      if (process.platform === 'win32') {
+        const psScript = [
+          '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+          'Add-Type -AssemblyName System.Windows.Forms',
+          '$f = [System.Windows.Forms.Clipboard]::GetFileDropList()',
+          'if ($f -and $f.Count -gt 0) {',
+          '  $arr = @($f | ForEach-Object { [string]$_ })',
+          '  $json = $arr | ConvertTo-Json -Compress',
+          '  if ($arr.Count -eq 1) { $json = "[" + $json + "]" }',
+          '  [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))',
+          '}',
+        ].join('; ');
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-STA', '-Command', psScript],
+          { windowsHide: true, timeout: 5000 },
+          (err, stdout) => {
+            if (err || !stdout || !stdout.trim()) return resolve([]);
+            try {
+              const json = Buffer.from(stdout.trim(), 'base64').toString('utf8');
+              const parsed = JSON.parse(json);
+              resolve(Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : []);
+            } catch {
+              resolve([]);
+            }
+          }
+        );
+      } else if (process.platform === 'darwin') {
+        const raw = clipboard.read('public.file-url');
+        if (!raw) return resolve([]);
+        resolve(
+          raw
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((line) => decodeURIComponent(line.replace(/^file:\/\//, '')))
+        );
+      } else {
+        resolve([]);
+      }
+    });
+
+  const paths = await readPaths();
+  const out: Array<{ name: string; size: number; bytes: Uint8Array }> = [];
+  for (const p of paths.slice(0, 10)) {
+    try {
+      const st = fs.statSync(p);
+      if (st.isFile() && st.size <= 200 * 1024 * 1024) {
+        const buf = fs.readFileSync(p);
+        out.push({ name: path.basename(p), size: buf.byteLength, bytes: new Uint8Array(buf) });
+      }
+    } catch {
+      // ignore inaccessible file
+    }
+  }
+  return out;
+});
+
+ipcMain.handle('save-paste-temp-file', (_ev, fileName: string, bytes: Uint8Array) => {
+  const safeBase = path.basename(fileName) || 'pasted-file';
+  const pasteDir = path.join(os.tmpdir(), 'xfreedesk-paste');
+  fs.mkdirSync(pasteDir, { recursive: true });
+  const targetPath = path.join(pasteDir, safeBase);
+  fs.writeFileSync(targetPath, Buffer.from(bytes));
+  return targetPath;
+});
+
+ipcMain.handle('write-clipboard-files', async (_ev, filePaths: string[]) => {
+  const { execFile } = await import('child_process');
+  const valid = (filePaths || []).filter((p) => p && fs.existsSync(p));
+  if (valid.length === 0) return false;
+  if (process.platform === 'win32') {
+    const b64Paths = Buffer.from(JSON.stringify(valid), 'utf8').toString('base64');
+    return new Promise<boolean>((resolve) => {
+      execFile(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-STA',
+          '-Command',
+          `Add-Type -AssemblyName System.Windows.Forms; $arr = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64Paths}')) | ConvertFrom-Json; $col = New-Object System.Collections.Specialized.StringCollection; foreach ($p in $arr) { [void]$col.Add($p) }; [System.Windows.Forms.Clipboard]::SetFileDropList($col)`,
+        ],
+        { windowsHide: true, timeout: 3000 },
+        (err) => resolve(!err)
+      );
+    });
+  }
+  return false;
+});
+
+ipcMain.handle('save-received-file', (_ev, fileName: string, bytes: Uint8Array) => {
+  const safeBase = path.basename(fileName) || 'received-file';
+  const downloadsDir = app.getPath('downloads');
+  let targetPath = path.join(downloadsDir, safeBase);
+  if (fs.existsSync(targetPath)) {
+    const ext = path.extname(safeBase);
+    const stem = path.basename(safeBase, ext);
+    targetPath = path.join(downloadsDir, `${stem}_${Date.now()}${ext}`);
+  }
+  fs.writeFileSync(targetPath, Buffer.from(bytes));
+  return targetPath;
+});
+
+ipcMain.handle('show-item-in-folder', (_ev, filePath: string) => {
+  shell.showItemInFolder(filePath);
+});
+
+ipcMain.handle('list-local-dir', (_ev, dirPath?: string) => {
+  let drives: string[] = [];
+  if (process.platform === 'win32') {
+    for (let code = 65; code <= 90; code++) {
+      const root = `${String.fromCharCode(code)}:\\`;
+      try {
+        if (fs.existsSync(root)) drives.push(root);
+      } catch {
+        // ignore inaccessible drive
+      }
+    }
+  } else {
+    drives = ['/'];
+  }
+
+  let normalizedInput = dirPath ? dirPath.trim() : '';
+  if (process.platform === 'win32' && /^[A-Za-z]:$/.test(normalizedInput)) {
+    normalizedInput += '\\';
+  }
+
+  const targetDir =
+    normalizedInput && fs.existsSync(normalizedInput)
+      ? path.resolve(normalizedInput)
+      : app.getPath('documents');
+  const parent = path.dirname(targetDir);
+  const parentPath = parent !== targetDir ? parent : null;
+  const rawNames = fs.readdirSync(targetDir, { withFileTypes: true });
+  const entries = rawNames
+    .filter((d) => !d.name.startsWith('.'))
+    .map((d) => {
+      const fullPath = path.join(targetDir, d.name);
+      let size = 0;
+      let mtimeMs = 0;
+      try {
+        const st = fs.statSync(fullPath);
+        size = st.size;
+        mtimeMs = st.mtimeMs;
+      } catch {
+        // ignore permission-restricted entries
+      }
+      return {
+        name: d.name,
+        isDirectory: d.isDirectory(),
+        size,
+        mtimeMs,
+        fullPath,
+      };
+    })
+    .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name))
+    .slice(0, 200);
+
+  return { currentPath: targetDir, parentPath, drives, entries };
+});
+
+ipcMain.handle('read-local-file', (_ev, filePath: string) => {
+  const resolved = path.resolve(filePath);
+  const buf = fs.readFileSync(resolved);
+  return {
+    name: path.basename(resolved),
+    size: buf.byteLength,
+    bytes: new Uint8Array(buf),
+  };
+});

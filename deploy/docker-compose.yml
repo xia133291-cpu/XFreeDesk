@@ -1,0 +1,45 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: xfreedesk-mysql
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-ChangeMeRoot123!}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-xfreedesk}
+      - MYSQL_USER=${MYSQL_USER:-xfreedesk}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-ChangeMeUser123!}
+    volumes:
+      - ./mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  xfreedesk-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: xfreedesk-server
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "9420:9420"
+    environment:
+      - PORT=9420
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-xfreedesk}
+      - MYSQL_USER=${MYSQL_USER:-xfreedesk}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-ChangeMeUser123!}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - WX_APP_ID=${WX_APP_ID:-}
+      - WX_APP_SECRET=${WX_APP_SECRET:-}
+      - WX_REDIRECT_URI=${WX_REDIRECT_URI:-}
+      - SMS_WEBHOOK_URL=${SMS_WEBHOOK_URL:-}
+      - SMS_API_KEY=${SMS_API_KEY:-}

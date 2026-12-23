@@ -1,0 +1,96 @@
+{
+  "name": "xfreedesk",
+  "version": "0.4.19",
+  "description": "XFreeDesk - 原画质跨平台远程桌面 (Windows / macOS)",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.renderer.json",
+    "build:ui": "node scripts/copy-assets.js",
+    "compile": "npm run build && npm run build:ui",
+    "start": "npm run compile && electron .",
+    "signal": "node dist/server/signaling.js",
+    "test:smoke": "node scripts/smoke-test.js",
+    "dist:win": "npm run compile && electron-builder --win",
+    "dist:mac": "npm run compile && electron-builder --mac"
+  },
+  "build": {
+    "appId": "cn.xfreedesk.app",
+    "productName": "XFreeDesk",
+    "directories": {
+      "output": "release"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "http://121.41.198.211:9420/updates/"
+      }
+    ],
+    "files": [
+      "dist/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "assets/bin/**"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true
+    },
+    "mac": {
+      "icon": "assets/icon.png",
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "lucide": "^1.94.0",
+    "mysql2": "^3.27.0",
+    "nodemailer": "^10.6.8",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/qrcode": "^1.5.6",
+    "@types/ws": "^8.5.13",
+    "electron": "^33.2.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.7.2"
+  }
+}

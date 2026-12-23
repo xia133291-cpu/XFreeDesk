@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XFreeDesk 后台管理系统</title>
+  <link rel="icon" type="image/svg+xml" href="/freedesk-logo.svg" />
+  <style>
+    :root {
+      --blue: #007aff;
+      --blue-soft: rgba(0, 122, 255, 0.11);
+      --green: #34c759;
+      --red: #ff3b30;
+      --bg: #f5f5f7;
+      --sidebar: rgba(246, 246, 249, 0.88);
+      --card: #ffffff;
+      --border: rgba(60, 60, 67, 0.1);
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --shadow: 0 2px 8px rgba(0, 0, 0, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.07);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh; font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hidden { display: none !important; }
+
+    /* 登录页 */
+    .login-wrap {
+      min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+      background: radial-gradient(circle at 20% 20%, rgba(0,122,255,0.09), transparent 45%), var(--bg);
+    }
+    .login-box {
+      width: 380px; background: rgba(255,255,255,0.92); backdrop-filter: blur(24px);
+      border-radius: 18px; padding: 28px; box-shadow: 0 18px 46px rgba(0,0,0,0.09), 0 0 0 0.5px rgba(0,0,0,0.08);
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .brand-row img { width: 28px; height: 28px; }
+    .login-box p { font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .login-box input {
+      width: 100%; border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; font-size: 13px; outline: none; background: #fff;
+    }
+    .login-box input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0,122,255,0.16); }
+    .btn-primary {
+      background: linear-gradient(180deg, #1a88ff, #007aff); color: #fff;
+      border: none; border-radius: 9px; padding: 9px 15px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-outline {
+      background: #fff; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none;
+    }
+    .btn-outline:hover { background: #f2f2f7; }
+    .btn-danger-xs {
+      background: rgba(255, 59, 48, 0.1); color: var(--red); border: none;
+      border-radius: 7px; padding: 4px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .btn-danger-xs:hover { background: var(--red); color: #fff; }
+    .btn-blue-xs {
+      background: var(--blue-soft); color: var(--blue); border: none;
+      border-radius: 7px; padding: 4px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .btn-blue-xs:hover { background: var(--blue); color: #fff; }
+    .err { color: var(--red); font-size: 12px; min-height: 16px; }
+
+    /* 标准后台骨架 */
+    .admin-shell { display: flex; flex-direction: column; height: 100vh; }
+    .topbar {
+      height: 54px; padding: 0 20px; background: rgba(255,255,255,0.86); backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .tb-right { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+    .admin-body { flex: 1; display: flex; min-height: 0; }
+
+    .sidebar {
+      width: 216px; background: var(--sidebar); border-right: 1px solid var(--border);
+      padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
+    }
+    .sb-label { font-size: 11px; color: #8e8e93; font-weight: 600; padding: 10px 10px 4px; }
+    .sb-btn {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 12px; border-radius: 9px; border: none; background: transparent;
+      color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
+    }
+    .sb-btn:hover { background: rgba(118, 118, 128, 0.09); }
+    .sb-btn.active { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+    .sb-count {
+      font-size: 11px; padding: 1px 7px; border-radius: 999px;
+      background: rgba(118, 118, 128, 0.12); color: var(--muted); font-weight: 600;
+    }
+    .sb-btn.active .sb-count { background: rgba(0, 122, 255, 0.16); color: var(--blue); }
+
+    .main-area { flex: 1; overflow-y: auto; padding: 20px 26px 36px; display: flex; flex-direction: column; gap: 16px; }
+    .tab-page { display: none; flex-direction: column; gap: 16px; }
+    .tab-page.active { display: flex; }
+
+    .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .page-head h1 { font-size: 19px; font-weight: 700; }
+    .page-head p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .toolbar-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .search-inp {
+      border: 1px solid var(--border); border-radius: 8px; padding: 6px 11px;
+      font-size: 12px; outline: none; background: #fff; width: 220px;
+    }
+    .search-inp:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0,122,255,0.14); }
+    .filter-sel {
+      border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+      font-size: 12px; background: #fff; color: var(--text); outline: none;
+    }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+    .kpi-card {
+      background: var(--card); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .kpi-lbl { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 11px; color: #8e8e93; }
+
+    .two-col { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+    .card {
+      background: var(--card); border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 12px; min-width: 0;
+    }
+    .card-head { display: flex; justify-content: space-between; align-items: center; }
+    .card-head h3 { font-size: 14px; font-weight: 700; }
+    .card-head span { font-size: 11px; color: var(--muted); }
+
+    .chart-bars {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; align-items: end;
+      height: 165px; padding-top: 20px; border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    }
+    .bar-col { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+    .bar-pair { display: flex; align-items: flex-end; gap: 5px; height: 120px; }
+    .bar-wrap { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .bar-num { font-size: 10px; color: var(--muted); }
+    .bar { width: 13px; border-radius: 4px 4px 1px 1px; min-height: 3px; }
+    .bar.visit { background: #007aff; }
+    .bar.login { background: #34c759; }
+    .bar-lbl { font-size: 11px; color: var(--muted); }
+    .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+    .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+
+    .region-list { display: flex; flex-direction: column; gap: 10px; }
+    .region-row { display: flex; flex-direction: column; gap: 4px; }
+    .region-top { display: flex; justify-content: space-between; font-size: 12px; }
+    .region-track { height: 7px; border-radius: 999px; background: rgba(118, 118, 128, 0.12); overflow: hidden; }
+    .region-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #007aff, #38bdf8); }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid rgba(0,0,0,0.06); white-space: nowrap; }
+    th { font-size: 11px; color: var(--muted); font-weight: 600; background: #fafafa; }
+    .tag {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      background: var(--blue-soft); color: var(--blue);
+    }
+    .tag.green { background: rgba(52,199,89,0.14); color: #1d7a36; }
+    .tag.gray { background: rgba(118,118,128,0.12); color: var(--muted); }
+    .ip-text { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: #0066d6; font-size: 11px; }
+    .muted-text { color: var(--muted); font-size: 11px; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,0.28); backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .modal-card {
+      width: 360px; background: #fff; border-radius: 16px; padding: 22px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.18); display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal-card input {
+      width: 100%; border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; font-size: 13px; outline: none;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+    @media (max-width: 1100px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .two-col { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="login-wrap">
+    <div class="login-box">
+      <div class="brand-row">
+        <img src="/freedesk-logo.svg" alt="XFreeDesk" />
+        <span>XFreeDesk 后台管理系统</span>
+      </div>
+      <p>请输入管理员密码，管理在线客户端、注册用户、登录 IP 与归属地、官网访问及版本包。</p>
+      <input id="adminPwdInput" type="password" placeholder="管理员密码" />
+      <div id="loginErr" class="err"></div>
+      <button id="btnAdminLogin" class="btn-primary">登录后台</button>
+      <a href="/" style="font-size:12px;color:var(--blue);text-align:center;text-decoration:none;">返回 XFreeDesk 官网</a>
+    </div>
+  </div>
+
+  <div id="dashView" class="admin-shell hidden">
+    <header class="topbar">
+      <div class="brand-row">
+        <img src="/freedesk-logo.svg" alt="XFreeDesk" />
+        <span>XFreeDesk 后台管理系统</span>
+      </div>
+      <div class="tb-right">
+        <span id="versionBadge">当前版本: -</span>
+        <span id="refreshTime">最后刷新: -</span>
+        <button id="btnRefreshNow" class="btn-outline">刷新数据</button>
+        <a href="/" class="btn-outline">查看官网</a>
+        <button id="btnLogout" class="btn-outline">退出登录</button>
+      </div>
+    </header>
+
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="sb-label">运营统计</div>
+        <button class="sb-btn active" data-tab="overview"><span>数据概览</span></button>
+        <button class="sb-btn" data-tab="devices"><span>在线设备</span><span class="sb-count" id="cntOnline">0</span></button>
+        <div class="sb-label">用户与审计</div>
+        <button class="sb-btn" data-tab="users"><span>用户管理</span><span class="sb-count" id="cntUsers">0</span></button>
+        <button class="sb-btn" data-tab="logins"><span>登录日志</span><span class="sb-count" id="cntLogins">0</span></button>
+        <button class="sb-btn" data-tab="visits"><span>访问与下载</span><span class="sb-count" id="cntVisits">0</span></button>
+        <div class="sb-label">系统配置</div>
+        <button class="sb-btn" data-tab="releases"><span>版本与服务</span></button>
+      </aside>
+
+      <main class="main-area">
+        <!-- 1. 数据概览 -->
+        <section id="tab-overview" class="tab-page active">
+          <div class="page-head">
+            <div><h1>数据概览</h1><p>查看客户端在线规模、官网访问、用户登录及 IP 地域分布</p></div>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-card"><span class="kpi-lbl">当前在线设备</span><span class="kpi-val" id="kpiOnline">0</span><span class="kpi-sub">WebSocket 长连接客户端</span></div>
+            <div class="kpi-card"><span class="kpi-lbl">今日官网访问</span><span class="kpi-val" id="kpiTodayVisits">0</span><span class="kpi-sub" id="kpiTotalVisits">累计访问: 0</span></div>
+            <div class="kpi-card"><span class="kpi-lbl">今日用户登录</span><span class="kpi-val" id="kpiTodayLogins">0</span><span class="kpi-sub" id="kpiTotalLogins">累计登录: 0</span></div>
+            <div class="kpi-card"><span class="kpi-lbl">注册用户总数</span><span class="kpi-val" id="kpiUsers">0</span><span class="kpi-sub">邮箱 / 手机 / 微信认证</span></div>
+            <div class="kpi-card"><span class="kpi-lbl">客户端下载量</span><span class="kpi-val" id="kpiDownloads">0</span><span class="kpi-sub">安装版与便携版总下载</span></div>
+          </div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head">
+                <h3>近 7 日访问与登录趋势</h3>
+                <div class="legend"><span><i style="background:#007aff"></i>官网访问</span><span><i style="background:#34c759"></i>账号登录</span></div>
+              </div>
+              <div id="trendChart" class="chart-bars"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>IP 归属地分布</h3><span>Top 区域</span></div>
+              <div id="regionList" class="region-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 在线设备 -->
+        <section id="tab-devices" class="tab-page">
+          <div class="page-head">
+            <div><h1>在线设备监控</h1><p>实时查看已连接信令服务器的客户端 IP、归属地与状态，支持强制下线</p></div>
+            <div class="toolbar-row">
+              <input id="searchDevices" class="search-inp" placeholder="搜索识别码 / 名称 / IP / 归属地" />
+            </div>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>设备识别码</th><th>设备名称</th><th>系统</th><th>公网 IP</th><th>归属地</th><th>被控权限</th><th>上线时间</th><th>操作</th></tr></thead>
+                <tbody id="onlineTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 用户管理 -->
+        <section id="tab-users" class="tab-page">
+          <div class="page-head">
+            <div><h1>用户管理</h1><p>支持按账号/昵称检索，支持管理员重置密码或删除账号</p></div>
+            <div class="toolbar-row">
+              <input id="searchUsers" class="search-inp" placeholder="搜索昵称 / 账号" />
+              <select id="filterUserMethod" class="filter-sel">
+                <option value="">全部注册方式</option>
+                <option value="email">邮箱</option>
+                <option value="phone">手机号</option>
+                <option value="wechat">微信</option>
+              </select>
+            </div>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>昵称</th><th>账号标识</th><th>注册方式</th><th>注册时间</th><th>操作</th></tr></thead>
+                <tbody id="userTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 登录日志 -->
+        <section id="tab-logins" class="tab-page">
+          <div class="page-head">
+            <div><h1>登录日志与 IP 归属地</h1><p>记录每次客户端注册与登录的 IP、归属地及客户端类型</p></div>
+            <div class="toolbar-row">
+              <input id="searchLogins" class="search-inp" placeholder="搜索账号 / IP / 归属地" />
+              <button id="btnExportLogins" class="btn-outline">导出 CSV</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>账号</th><th>认证方式</th><th>登录 IP</th><th>归属地</th><th>登录设备</th><th>时间</th></tr></thead>
+                <tbody id="loginTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 访问与下载 -->
+        <section id="tab-visits" class="tab-page">
+          <div class="page-head">
+            <div><h1>官网访问与下载日志</h1><p>追踪官网浏览、安装包与便携版下载请求 IP 及归属地</p></div>
+            <div class="toolbar-row">
+              <input id="searchVisits" class="search-inp" placeholder="搜索路径 / IP / 归属地" />
+              <select id="filterVisitType" class="filter-sel">
+                <option value="">全部路径</option>
+                <option value="/">仅官网访问</option>
+                <option value="/updates/">仅客户端下载</option>
+              </select>
+              <button id="btnExportVisits" class="btn-outline">导出 CSV</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>访问路径</th><th>访客 IP</th><th>归属地</th><th>来源终端</th><th>时间</th></tr></thead>
+                <tbody id="visitTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. 版本与服务 -->
+        <section id="tab-releases" class="tab-page">
+          <div class="page-head">
+            <div><h1>版本包与服务状态</h1><p>查看当前线上 OTA 最新版本、安装包文件列表与认证通道状态</p></div>
+          </div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head"><h3>认证与推送通道</h3></div>
+              <div id="providerList" style="display:flex;flex-direction:column;gap:10px;"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>服务器托管文件 (/updates/)</h3><span id="releaseVerTag">-</span></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>文件名</th><th>大小</th><th>更新时间</th></tr></thead>
+                  <tbody id="releaseTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 重置密码弹窗 -->
+  <div id="resetPwdModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>重置用户密码</h3>
+      <p id="resetPwdTarget" class="muted-text"></p>
+      <input id="resetPwdInput" type="password" placeholder="输入新密码（至少 6 位）" />
+      <div id="resetPwdErr" class="err"></div>
+      <div class="modal-actions">
+        <button id="btnCancelResetPwd" class="btn-outline">取消</button>
+        <button id="btnConfirmResetPwd" class="btn-primary">确认重置</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN_KEY = 'xfreedesk_admin_token';
+    const $ = (id) => document.getElementById(id);
+    let pollTimer = null;
+    let cachedData = null;
+    let resetIdentifier = '';
+
+    function fmtTime(ms) {
+      if (!ms) return '-';
+      const d = new Date(Number(ms));
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mi = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      return `${d.getFullYear()}-${mm}-${dd} ${hh}:${mi}:${ss}`;
+    }
+
+    function shortUA(ua) {
+      const s = String(ua || '');
+      if (!s) return '未知';
+      if (s.includes('Electron') || s.includes('XFreeDesk')) return 'XFreeDesk 客户端';
+      if (s.includes('PowerShell')) return 'PowerShell';
+      if (s.includes('Edg/')) return 'Edge';
+      if (s.includes('Chrome/')) return 'Chrome';
+      if (s.includes('Safari/') && !s.includes('Chrome')) return 'Safari';
+      if (s.includes('Firefox/')) return 'Firefox';
+      return s.slice(0, 48);
+    }
+
+    function formatLoginDevice(ua) {
+      const s = String(ua || '').trim();
+      if (!s) return '未知设备';
+      if (!s.startsWith('Mozilla/') && !s.includes('Electron/')) {
+        return s.length > 64 ? s.slice(0, 64) + '…' : s;
+      }
+      if (s.includes('Macintosh') || s.includes('Mac OS X')) return 'macOS 设备';
+      if (s.includes('Windows NT')) return 'Windows 设备';
+      if (s.includes('Linux')) return 'Linux 设备';
+      return shortUA(s);
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+    }
+
+    function formatSize(bytes) {
+      if (!bytes) return '0 B';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function downloadCsv(filename, headers, rows) {
+      const lines = [headers.join(','), ...rows.map((r) => r.map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','))];
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    }
+
+    document.querySelectorAll('.sb-btn').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.sb-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.getAttribute('data-tab');
+        document.querySelectorAll('.tab-page').forEach((p) => p.classList.remove('active'));
+        $('tab-' + tab).classList.add('active');
+      };
+    });
+
+    function renderAll() {
+      if (!cachedData) return;
+      const data = cachedData;
+      const s = data.summary;
+
+      $('versionBadge').textContent = '当前版本: v' + (data.latestVersion || '-');
+      $('refreshTime').textContent = '最后刷新: ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      $('cntOnline').textContent = data.onlineCount;
+      $('cntUsers').textContent = s.totalUsers;
+      $('cntLogins').textContent = s.totalLogins;
+      $('cntVisits').textContent = s.totalVisits;
+
+      $('kpiOnline').textContent = data.onlineCount;
+      $('kpiTodayVisits').textContent = s.todayVisits;
+      $('kpiTotalVisits').textContent = '累计访问: ' + s.totalVisits;
+      $('kpiTodayLogins').textContent = s.todayLogins;
+      $('kpiTotalLogins').textContent = '累计登录: ' + s.totalLogins;
+      $('kpiUsers').textContent = s.totalUsers;
+      $('kpiDownloads').textContent = s.totalDownloads;
+
+      // 趋势图
+      const maxVal = Math.max(1, ...s.dailyStats.flatMap((d) => [d.visits, d.logins]));
+      $('trendChart').innerHTML = s.dailyStats.map((d) => {
+        const vh = Math.max(4, Math.round((d.visits / maxVal) * 100));
+        const lh = Math.max(4, Math.round((d.logins / maxVal) * 100));
+        return `<div class="bar-col">
+          <div class="bar-pair">
+            <div class="bar-wrap"><span class="bar-num">${d.visits}</span><div class="bar visit" style="height:${vh}px"></div></div>
+            <div class="bar-wrap"><span class="bar-num">${d.logins}</span><div class="bar login" style="height:${lh}px"></div></div>
+          </div>
+          <span class="bar-lbl">${esc(d.date)}</span>
+        </div>`;
+      }).join('');
+
+      // 地域分布
+      const regions = data.regionStats || [];
+      const maxReg = Math.max(1, ...regions.map((r) => r.count));
+      $('regionList').innerHTML = regions.length
+        ? regions.map((r) => {
+            const pct = Math.max(8, Math.round((r.count / maxReg) * 100));
+            return `<div class="region-row">
+              <div class="region-top"><span>${esc(r.region)}</span><span style="color:var(--blue);font-weight:600">${r.count} 次</span></div>
+              <div class="region-track"><div class="region-fill" style="width:${pct}%"></div></div>
+            </div>`;
+          }).join('')
+        : '<div class="muted-text" style="text-align:center;padding:24px 0">暂无地域统计数据</div>';
+
+      // 在线设备
+      const qDev = $('searchDevices').value.trim().toLowerCase();
+      const devs = (data.onlinePeers || []).filter((p) => !qDev || `${p.deviceId} ${p.deviceName} ${p.ip} ${p.location}`.toLowerCase().includes(qDev));
+      $('onlineTableBody').innerHTML = devs.length
+        ? devs.map((p) => `<tr>
+            <td><b>${esc(p.deviceId)}</b></td>
+            <td>${esc(p.deviceName)}</td>
+            <td><span class="tag">${esc(p.platform)}</span></td>
+            <td class="ip-text">${esc(p.ip)}</td>
+            <td>${esc(p.location)}</td>
+            <td><span class="tag ${p.allowControl ? 'green' : 'gray'}">${p.allowControl ? '允许被控' : '仅主控'}</span></td>
+            <td class="muted-text">${fmtTime(p.connectedAt)}</td>
+            <td><button class="btn-danger-xs" onclick="kickPeer('${esc(p.deviceId)}')">强制下线</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="8" style="text-align:center;color:#8e8e93;padding:24px 0">暂无在线设备</td></tr>';
+
+      // 用户管理
+      const qUser = $('searchUsers').value.trim().toLowerCase();
+      const mFilter = $('filterUserMethod').value;
+      const users = (s.recentUsers || []).filter((u) => {
+        if (mFilter && u.method !== mFilter) return false;
+        if (qUser && !`${u.displayName} ${u.identifier}`.toLowerCase().includes(qUser)) return false;
+        return true;
+      });
+      $('userTableBody').innerHTML = users.length
+        ? users.map((u) => `<tr>
+            <td><b>${esc(u.displayName)}</b></td>
+            <td>${esc(u.identifier)}</td>
+            <td><span class="tag">${esc(u.method)}</span></td>
+            <td class="muted-text">${fmtTime(u.createdAt)}</td>
+            <td style="display:flex;gap:6px;">
+              <button class="btn-blue-xs" onclick="openResetPwd('${esc(u.identifier)}')">重置密码</button>
+              <button class="btn-danger-xs" onclick="deleteUser('${esc(u.identifier)}')">删除</button>
+            </td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" style="text-align:center;color:#8e8e93;padding:24px 0">暂无匹配用户</td></tr>';
+
+      // 登录日志
+      const qLogin = $('searchLogins').value.trim().toLowerCase();
+      const logins = (s.recentLogins || []).filter((l) => !qLogin || `${l.identifier} ${l.ip} ${l.location}`.toLowerCase().includes(qLogin));
+      $('loginTableBody').innerHTML = logins.length
+        ? logins.map((l) => `<tr>
+            <td><b>${esc(l.identifier)}</b></td>
+            <td><span class="tag">${esc(l.method)}</span></td>
+            <td class="ip-text">${esc(l.ip)}</td>
+            <td>${esc(l.location)}</td>
+            <td class="muted-text">${esc(formatLoginDevice(l.userAgent))}</td>
+            <td class="muted-text">${fmtTime(l.createdAt)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="6" style="text-align:center;color:#8e8e93;padding:24px 0">暂无登录记录</td></tr>';
+
+      // 访问与下载
+      const qVisit = $('searchVisits').value.trim().toLowerCase();
+      const vType = $('filterVisitType').value;
+      const visits = (s.recentVisits || []).filter((v) => {
+        if (vType === '/' && v.path !== '/') return false;
+        if (vType === '/updates/' && !v.path.startsWith('/updates/')) return false;
+        if (qVisit && !`${v.path} ${v.ip} ${v.location}`.toLowerCase().includes(qVisit)) return false;
+        return true;
+      });
+      $('visitTableBody').innerHTML = visits.length
+        ? visits.map((v) => `<tr>
+            <td><b>${esc(v.path)}</b></td>
+            <td class="ip-text">${esc(v.ip)}</td>
+            <td>${esc(v.location)}</td>
+            <td><span class="tag gray">${esc(shortUA(v.userAgent))}</span></td>
+            <td class="muted-text">${fmtTime(v.createdAt)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" style="text-align:center;color:#8e8e93;padding:24px 0">暂无访问记录</td></tr>';
+
+      // 版本与服务
+      const prov = data.providers || {};
+      $('providerList').innerHTML = [
+        ['邮箱验证码 (SMTP)', prov.smtp],
+        ['微信扫码登录 (OAuth)', prov.wechat],
+        ['短信验证码 (SMS)', prov.sms],
+      ].map(([name, ok]) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#f8f9fb;border-radius:10px;">
+        <span style="font-weight:500">${name}</span>
+        <span class="tag ${ok ? 'green' : 'gray'}">${ok ? '已就绪' : '未配置'}</span>
+      </div>`).join('');
+
+      $('releaseVerTag').textContent = '最新版 v' + (data.latestVersion || '-');
+      const rFiles = data.releaseFiles || [];
+      $('releaseTableBody').innerHTML = rFiles.length
+        ? rFiles.map((f) => `<tr>
+            <td><b>${esc(f.name)}</b></td>
+            <td>${formatSize(f.size)}</td>
+            <td class="muted-text">${fmtTime(f.mtimeMs)}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="3" style="text-align:center;color:#8e8e93;padding:20px 0">暂无托管文件</td></tr>';
+    }
+
+    async function loadOverview() {
+      const token = sessionStorage.getItem(TOKEN_KEY);
+      if (!token) return;
+      const res = await fetch('/api/admin/overview', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (res.status === 401) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        $('dashView').classList.add('hidden');
+        $('loginView').classList.remove('hidden');
+        return;
+      }
+      const data = await res.json();
+      if (!data.ok) return;
+      cachedData = data;
+      renderAll();
+    }
+
+    async function adminPost(url, body) {
+      const token = sessionStorage.getItem(TOKEN_KEY);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(body),
+      });
+      return res.json();
+    }
+
+    window.kickPeer = async (deviceId) => {
+      if (!confirm(`确定强制下线设备 ${deviceId} 吗？`)) return;
+      const res = await adminPost('/api/admin/peers/kick', { deviceId });
+      if (res.ok) loadOverview();
+      else alert(res.error || '操作失败');
+    };
+
+    window.deleteUser = async (identifier) => {
+      if (!confirm(`确定删除用户 ${identifier} 吗？此操作不可恢复。`)) return;
+      const res = await adminPost('/api/admin/users/delete', { identifier });
+      if (res.ok) loadOverview();
+      else alert(res.error || '删除失败');
+    };
+
+    window.openResetPwd = (identifier) => {
+      resetIdentifier = identifier;
+      $('resetPwdTarget').textContent = '目标账号：' + identifier;
+      $('resetPwdInput').value = '';
+      $('resetPwdErr').textContent = '';
+      $('resetPwdModal').classList.remove('hidden');
+    };
+
+    $('btnCancelResetPwd').onclick = () => $('resetPwdModal').classList.add('hidden');
+    $('btnConfirmResetPwd').onclick = async () => {
+      const newPassword = $('resetPwdInput').value;
+      if (newPassword.length < 6) {
+        $('resetPwdErr').textContent = '新密码不少于 6 位';
+        return;
+      }
+      const res = await adminPost('/api/admin/users/reset-password', { identifier: resetIdentifier, newPassword });
+      if (!res.ok) {
+        $('resetPwdErr').textContent = res.error || '重置失败';
+        return;
+      }
+      $('resetPwdModal').classList.add('hidden');
+      alert('密码已重置');
+    };
+
+    ['searchDevices', 'searchUsers', 'filterUserMethod', 'searchLogins', 'searchVisits', 'filterVisitType'].forEach((id) => {
+      $(id).addEventListener('input', renderAll);
+      $(id).addEventListener('change', renderAll);
+    });
+
+    $('btnExportLogins').onclick = () => {
+      if (!cachedData) return;
+      downloadCsv(
+        'xfreedesk-logins.csv',
+        ['账号', '方式', '登录IP', '归属地', '登录设备', '时间'],
+        (cachedData.summary.recentLogins || []).map((l) => [l.identifier, l.method, l.ip, l.location, formatLoginDevice(l.userAgent), fmtTime(l.createdAt)])
+      );
+    };
+    $('btnExportVisits').onclick = () => {
+      if (!cachedData) return;
+      downloadCsv(
+        'xfreedesk-visits.csv',
+        ['路径', '访客IP', '归属地', '终端', '时间'],
+        (cachedData.summary.recentVisits || []).map((v) => [v.path, v.ip, v.location, shortUA(v.userAgent), fmtTime(v.createdAt)])
+      );
+    };
+
+    function enterDashboard() {
+      $('loginView').classList.add('hidden');
+      $('dashView').classList.remove('hidden');
+      loadOverview();
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(loadOverview, 15000);
+    }
+
+    $('btnAdminLogin').onclick = async () => {
+      $('loginErr').textContent = '';
+      const password = $('adminPwdInput').value;
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        $('loginErr').textContent = data.error || '登录失败';
+        return;
+      }
+      sessionStorage.setItem(TOKEN_KEY, data.token);
+      enterDashboard();
+    };
+
+    $('adminPwdInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('btnAdminLogin').click();
+    });
+    $('btnRefreshNow').onclick = loadOverview;
+    $('btnLogout').onclick = () => {
+      sessionStorage.removeItem(TOKEN_KEY);
+      if (pollTimer) clearInterval(pollTimer);
+      $('dashView').classList.add('hidden');
+      $('loginView').classList.remove('hidden');
+    };
+
+    if (sessionStorage.getItem(TOKEN_KEY)) {
+      enterDashboard();
+    }
+  </script>
+</body>
+</html>

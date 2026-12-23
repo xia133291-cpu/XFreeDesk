@@ -1,0 +1,6 @@
+node_modules/
+dist/
+release/
+deploy/.env
+deploy/mysql-data/
+*.log

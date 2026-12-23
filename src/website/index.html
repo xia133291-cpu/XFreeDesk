@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XFreeDesk — 原画质跨平台远程桌面与文件传输</title>
+  <link rel="icon" type="image/svg+xml" href="/freedesk-logo.svg" />
+  <link rel="stylesheet" href="/website.css" />
+</head>
+<body>
+  <header class="nav-header">
+    <div class="nav-inner">
+      <a href="#top" class="brand">
+        <img src="/freedesk-logo.svg" alt="XFreeDesk" class="brand-logo" />
+        <span class="brand-wordmark"><span class="brand-x">X</span>FreeDesk</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features">核心特性</a>
+        <a href="#security">安全与架构</a>
+        <a href="#download">下载客户端</a>
+        <a href="#faq">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <a href="#download" class="btn-primary-sm">立即下载</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-inner">
+        <div class="version-pill" id="heroVersionBadge">
+          <span class="dot"></span>
+          <span id="heroVersionText">最新版本加载中...</span>
+        </div>
+        <h1>原画质远程桌面，<br /><span class="accent">像坐在本机前一样自然。</span></h1>
+        <p class="hero-desc">
+          XFreeDesk 专为远程办公、设计审阅与跨平台运维打造。提供 Native 60fps 1:1 原画质直出、同账号设备免密直连、端到端 AES-256 加密与 Ctrl+V 复制粘贴直传文件。
+        </p>
+        <div class="hero-cta">
+          <a id="btnHeroDownload" href="#download" class="btn-primary-lg">
+            <i data-lucide="download" class="ico-sm"></i>
+            <span id="heroDownloadLabel">下载 Windows 客户端</span>
+          </a>
+          <a href="#features" class="btn-outline-lg">探索核心功能</a>
+        </div>
+        <div class="hero-meta">
+          <span><i data-lucide="monitor" class="ico-xs"></i> 支持 Windows 10/11 &amp; macOS</span>
+          <span><i data-lucide="shield-check" class="ico-xs"></i> DTLS / AES-256 端到端加密</span>
+          <span><i data-lucide="zap" class="ico-xs"></i> 一键静默在线升级</span>
+        </div>
+
+        <div class="showcase-window">
+          <div class="sw-titlebar">
+            <div class="sw-dots">
+              <span class="d-red"></span>
+              <span class="d-yellow"></span>
+              <span class="d-green"></span>
+            </div>
+            <div class="sw-title">XFreeDesk — 原画质远程控制</div>
+            <div class="sw-pill"><span class="dot"></span> <span id="swOnlineText">网络良好 · 实时在线</span></div>
+          </div>
+          <div class="sw-body">
+            <div class="sw-sidebar">
+              <button type="button" class="sw-nav active" data-sw-tab="devices"><i data-lucide="monitor" class="ico-xs"></i> 设备列表</button>
+              <button type="button" class="sw-nav" data-sw-tab="session"><i data-lucide="cast" class="ico-xs"></i> 远程桌面</button>
+              <button type="button" class="sw-nav" data-sw-tab="files"><i data-lucide="folder-sync" class="ico-xs"></i> 双栏文件</button>
+              <button type="button" class="sw-nav" data-sw-tab="security"><i data-lucide="shield" class="ico-xs"></i> 安全策略</button>
+            </div>
+            <div class="sw-content" id="swPanelDevices">
+              <div class="sw-hero-card">
+                <div>
+                  <div class="sw-label">本机设备识别码 · 端到端加密已就绪</div>
+                  <div class="sw-code">847 656 691</div>
+                </div>
+                <div class="sw-divider"></div>
+                <div class="sw-connect-mock">
+                  <div class="sw-input-mock">输入 9 位设备代码，或同账号免密直连</div>
+                  <div class="sw-btn-mock">连接此设备</div>
+                </div>
+              </div>
+              <div class="sw-grid">
+                <div class="sw-mini-card">
+                  <i data-lucide="sparkles" class="ico-sm accent"></i>
+                  <strong>Native 60fps 原画质</strong>
+                  <span>100 Mbps 峰值码率 · 1:1 物理像素</span>
+                </div>
+                <div class="sw-mini-card">
+                  <i data-lucide="link" class="ico-sm accent"></i>
+                  <strong>同账号免密直连</strong>
+                  <span>绑定设备后跨端一键快速接入</span>
+                </div>
+                <div class="sw-mini-card">
+                  <i data-lucide="volume-2" class="ico-sm accent"></i>
+                  <strong>Opus 立体声音频</strong>
+                  <span>10ms 低延迟系统声音实时转发</span>
+                </div>
+              </div>
+            </div>
+            <div class="sw-content hidden" id="swPanelSession">
+              <div class="sw-hero-card">
+                <div>
+                  <div class="sw-label">已建立 DTLS / AES-256 加密会话</div>
+                  <div class="sw-code">1920×1080 · 60 fps</div>
+                </div>
+                <div class="sw-btn-mock">⋮⋮ 顶部收起工具栏</div>
+              </div>
+              <div class="sw-grid">
+                <div class="sw-mini-card"><strong>8ms 鼠标注入</strong><span>隐藏双光标残影 · 手指/输入指针同步</span></div>
+                <div class="sw-mini-card"><strong>多显示器切换</strong><span>一键切换远端物理屏幕</span></div>
+                <div class="sw-mini-card"><strong>被控悬浮提醒</strong><span>右上角随时一键断开会话</span></div>
+              </div>
+            </div>
+            <div class="sw-content hidden" id="swPanelFiles">
+              <div class="sw-hero-card">
+                <div>
+                  <div class="sw-label">Ctrl+V 粘贴直传 · 拖拽悬浮抽屉 · 双栏浏览</div>
+                  <div class="sw-code">本机 ⇄ 远端设备</div>
+                </div>
+                <div class="sw-btn-mock">64KB 分片并发</div>
+              </div>
+              <div class="sw-grid">
+                <div class="sw-mini-card"><strong>Ctrl+V 复制粘贴</strong><span>本地复制文件后直接粘贴到远端窗口</span></div>
+                <div class="sw-mini-card"><strong>双栏目录浏览</strong><span>支持盘符切换与路径回车直达</span></div>
+                <div class="sw-mini-card"><strong>实时进度抽屉</strong><span>支持多选拖拽与保存路径反馈</span></div>
+              </div>
+            </div>
+            <div class="sw-content hidden" id="swPanelSecurity">
+              <div class="sw-hero-card">
+                <div>
+                  <div class="sw-label">全链路权限管控与外观定制</div>
+                  <div class="sw-code">动态随机密码 + 同账号绑定</div>
+                </div>
+                <div class="sw-btn-mock">浅色 / 深色双外观</div>
+              </div>
+              <div class="sw-grid">
+                <div class="sw-mini-card"><strong>弹窗接入确认</strong><span>未授权请求一键拦截</span></div>
+                <div class="sw-mini-card"><strong>主题色个性化</strong><span>5 款主题强调色全端按钮联动</span></div>
+                <div class="sw-mini-card"><strong>推送气泡升级</strong><span>新版本发布即刻弹窗增量更新</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="section-inner">
+        <div class="section-head">
+          <h2>为专业场景打磨的每一处细节</h2>
+          <p>融合苹果浅色毛玻璃视觉语言与高性能原生桌面内核，兼顾流畅度与清晰度。</p>
+        </div>
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="fc-icon"><i data-lucide="monitor-check" class="ico-md"></i></div>
+            <h3>Native 60fps 原画质</h3>
+            <p>支持 1:1 物理像素直出与高分屏 HiDPI 适配，文字边缘锐利无模糊，满足代码调试与设计稿审阅。</p>
+          </article>
+          <article class="feature-card">
+            <div class="fc-icon"><i data-lucide="gauge" class="ico-md"></i></div>
+            <h3>低延迟 P2P 直连</h3>
+            <p>基于 WebRTC ICE 协议自动协商最优网络路径，实时监测往返延迟，操作跟手无拖影。</p>
+          </article>
+          <article class="feature-card">
+            <div class="fc-icon"><i data-lucide="folder-sync" class="ico-md"></i></div>
+            <h3>双栏传输与粘贴直传</h3>
+            <p>支持在桌面直接 Ctrl+V 粘贴本机复制的文件，或通过毛玻璃拖拽抽屉与双栏目录（支持盘符切换）高速互传。</p>
+          </article>
+          <article class="feature-card">
+            <div class="fc-icon"><i data-lucide="lock" class="ico-md"></i></div>
+            <h3>同账号免密与加密</h3>
+            <p>DTLS + AES-256 端到端加密通道，支持绑定同账号设备一键免密直连、随机密码与弹窗二次确认。</p>
+          </article>
+          <article class="feature-card">
+            <div class="fc-icon"><i data-lucide="clipboard-check" class="ico-md"></i></div>
+            <h3>剪贴板与多屏切换</h3>
+            <p>远程桌面聚焦时自动同步文本剪贴板，支持多显示器一键切换与只读观看模式。</p>
+          </article>
+          <article class="feature-card">
+            <div class="fc-icon"><i data-lucide="refresh-cw" class="ico-md"></i></div>
+            <h3>推送提醒静默升级</h3>
+            <p>新版本发布后自动推送弹窗提醒，一键在线增量下载并静默重启完成升级，无需重复安装。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="security" class="section alt-bg">
+      <div class="section-inner security-split">
+        <div class="sec-text">
+          <h2>安全可控的连接机制</h2>
+          <p>每一次远程控制都在你的授权之下发生，从账号登录到桌面会话全程受控。</p>
+          <ul class="sec-list">
+            <li><i data-lucide="check-circle-2" class="ico-sm"></i> 支持邮箱验证码、手机号与微信扫码真实认证登录</li>
+            <li><i data-lucide="check-circle-2" class="ico-sm"></i> 支持开启「被控时需本机弹窗确认」，拒绝未授权接入</li>
+            <li><i data-lucide="check-circle-2" class="ico-sm"></i> 断开连接后可选自动锁定本机屏幕，保护办公隐私</li>
+            <li><i data-lucide="check-circle-2" class="ico-sm"></i> 远端输入、音频与文件传输均可在设置中独立开关</li>
+          </ul>
+        </div>
+        <div class="sec-cards">
+          <div class="sec-stat-card">
+            <span class="sec-num">AES-256</span>
+            <span class="sec-lbl">DTLS 端到端通道加密</span>
+          </div>
+          <div class="sec-stat-card">
+            <span class="sec-num">60 fps</span>
+            <span class="sec-lbl">原画质高帧率传输</span>
+          </div>
+          <div class="sec-stat-card">
+            <span class="sec-num">100 Mbps</span>
+            <span class="sec-lbl">无限制原画峰值码率</span>
+          </div>
+          <div class="sec-stat-card">
+            <span class="sec-num">Win / Mac</span>
+            <span class="sec-lbl">跨平台无缝互控</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section">
+      <div class="section-inner">
+        <div class="section-head">
+          <h2>下载 XFreeDesk 客户端</h2>
+          <p id="downloadSubtitle">选择适合你设备的系统版本，安装后即可自动接收在线更新。</p>
+        </div>
+
+        <div class="download-grid">
+          <div class="dl-card">
+            <div class="dl-head">
+              <div class="dl-icon win"><i data-lucide="laptop" class="ico-md"></i></div>
+              <div>
+                <h3>Windows 客户端</h3>
+                <span>支持 Windows 10 / 11 (64 位)</span>
+              </div>
+              <span class="dl-ver-tag" id="winVersionTag">最新版</span>
+            </div>
+            <p class="dl-desc">内置一键静默在线升级能力。首次安装后，后续版本发布时可直接弹窗一键升级并自动重启。</p>
+            <div class="dl-actions">
+              <a id="btnWinInstaller" href="/updates/latest.yml" class="btn-primary-lg full-btn disabled">
+                <i data-lucide="download" class="ico-sm"></i>
+                <span id="winInstallerLabel">正在获取安装包...</span>
+              </a>
+              <a id="btnWinPortable" href="#" class="btn-outline-lg full-btn hidden">
+                <i data-lucide="package" class="ico-sm"></i>
+                <span id="winPortableLabel">下载免安装便携版</span>
+              </a>
+            </div>
+            <div class="dl-footnote" id="winFileMeta">正在从更新服务器读取校验信息...</div>
+          </div>
+
+          <div class="dl-card">
+            <div class="dl-head">
+              <div class="dl-icon mac"><i data-lucide="command" class="ico-md"></i></div>
+              <div>
+                <h3>macOS 客户端</h3>
+                <span>支持 Apple Silicon (M 系列) 与 Intel</span>
+              </div>
+              <span class="dl-ver-tag" id="macVersionTag">macOS</span>
+            </div>
+            <p class="dl-desc" id="macDesc">支持 Retina 视网膜屏 1:1 像素直出。作为被控端时请在系统设置中开启「屏幕录制」与「辅助功能」权限。</p>
+            <div class="dl-actions" id="macActions">
+              <a id="btnMacDmg" href="#" class="btn-primary-lg full-btn hidden">
+                <i data-lucide="download" class="ico-sm"></i>
+                <span id="macDmgLabel">下载 macOS (.dmg)</span>
+              </a>
+              <div id="macBuildHint" class="mac-hint-box">
+                <strong>macOS 安装说明：</strong>当前服务器仅托管 Windows 安装包；如需在 Mac 上打包通用版 `.dmg`，请在 macOS 终端执行：
+                <code>npm install &amp;&amp; npm run dist:mac</code>
+              </div>
+            </div>
+            <div class="dl-footnote" id="macFileMeta">兼容 macOS 12 Monterey 及以上系统</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section alt-bg">
+      <div class="section-inner">
+        <div class="section-head">
+          <h2>常见问题</h2>
+        </div>
+        <div class="faq-grid">
+          <div class="faq-item">
+            <h4>后续版本更新需要重新下载安装包吗？</h4>
+            <p>不需要。Windows 安装版支持服务端推送提醒与增量静默升级，点击「立即更新」即可自动下载并重启完成升级。</p>
+          </div>
+          <div class="faq-item">
+            <h4>macOS 被控时画面黑屏或鼠标无法操作怎么办？</h4>
+            <p>请在 macOS「系统设置 → 隐私与安全性」中，分别为 XFreeDesk 开启「屏幕录制」和「辅助功能」权限后重新连接。</p>
+          </div>
+          <div class="faq-item">
+            <h4>支持直接复制粘贴传输文件吗？</h4>
+            <p>支持。在本地资源管理器复制（Ctrl+C）文件后，直接在远程控制窗口内按 Ctrl+V，即可将文件直传并粘贴到远端当前窗口；也支持拖拽文件至右上角文件传输浮窗。</p>
+          </div>
+          <div class="faq-item">
+            <h4>同账号绑定设备后需要输入密码吗？</h4>
+            <p>不需要。在两台电脑登录同一 XFreeDesk 账号并点击「绑定账号」后，即可在设备列表中一键免密发起远程控制。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-left">
+        <img src="/freedesk-logo.svg" alt="XFreeDesk" class="brand-logo sm" />
+        <span>XFreeDesk · 原画质跨平台远程桌面</span>
+      </div>
+      <div class="footer-right">
+        <a href="/admin">管理后台</a>
+        <span>·</span>
+        <a href="/health" target="_blank">服务状态</a>
+        <span>·</span>
+        <span>DTLS / AES-256 端到端加密</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/lucide.min.js"></script>
+  <script>
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+
+    const swMap = {
+      devices: 'swPanelDevices',
+      session: 'swPanelSession',
+      files: 'swPanelFiles',
+      security: 'swPanelSecurity',
+    };
+    document.querySelectorAll('[data-sw-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-sw-tab]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const key = btn.getAttribute('data-sw-tab');
+        Object.values(swMap).forEach((pid) => document.getElementById(pid).classList.add('hidden'));
+        if (swMap[key]) document.getElementById(swMap[key]).classList.remove('hidden');
+      });
+    });
+
+    function formatSize(bytes) {
+      if (!bytes) return '';
+      const mb = bytes / (1024 * 1024);
+      return mb.toFixed(1) + ' MB';
+    }
+
+    (async () => {
+      try {
+        const res = await fetch('/api/releases');
+        const data = await res.json();
+        const verText = data.version ? 'v' + data.version + ' 现已发布' : '正式版可用';
+        document.getElementById('heroVersionText').textContent = 'XFreeDesk ' + verText;
+
+        if (data.winInstaller) {
+          const btn = document.getElementById('btnWinInstaller');
+          btn.href = data.winInstaller.url;
+          btn.classList.remove('disabled');
+          document.getElementById('winInstallerLabel').textContent = '下载一键安装版 (v' + (data.version || '') + ')';
+          document.getElementById('winVersionTag').textContent = 'v' + (data.version || '');
+          document.getElementById('winFileMeta').textContent =
+            '文件：' + data.winInstaller.name + (data.winInstaller.size ? ' · ' + formatSize(data.winInstaller.size) : '');
+
+          if (!navigator.userAgent.includes('Mac')) {
+            const heroBtn = document.getElementById('btnHeroDownload');
+            heroBtn.href = data.winInstaller.url;
+            document.getElementById('heroDownloadLabel').textContent = '立即下载 Windows v' + (data.version || '');
+          }
+        } else {
+          document.getElementById('winInstallerLabel').textContent = '暂无可用安装包';
+        }
+
+        if (data.winPortable) {
+          const pBtn = document.getElementById('btnWinPortable');
+          pBtn.href = data.winPortable.url;
+          pBtn.classList.remove('hidden');
+          document.getElementById('winPortableLabel').textContent =
+            '下载免安装便携版 (' + formatSize(data.winPortable.size) + ')';
+        }
+
+        if (data.macDmg) {
+          const mBtn = document.getElementById('btnMacDmg');
+          mBtn.href = data.macDmg.url;
+          mBtn.classList.remove('hidden');
+          document.getElementById('macDmgLabel').textContent =
+            '下载 macOS 安装包 (' + formatSize(data.macDmg.size) + ')';
+          document.getElementById('macBuildHint').classList.add('hidden');
+          document.getElementById('macVersionTag').textContent = 'v' + (data.macVersion || data.version || '');
+          if (navigator.userAgent.includes('Mac')) {
+            const heroBtn = document.getElementById('btnHeroDownload');
+            heroBtn.href = data.macDmg.url;
+            document.getElementById('heroDownloadLabel').textContent = '立即下载 macOS 版';
+          }
+        }
+      } catch {
+        document.getElementById('heroVersionText').textContent = 'XFreeDesk 跨平台远程桌面';
+      }
+    })();
+  </script>
+</body>
+</html>

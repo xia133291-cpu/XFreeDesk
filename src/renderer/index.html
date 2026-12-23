@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XFreeDesk — 原画质远程控制</title>
+  <link rel="icon" type="image/svg+xml" href="./freedesk-logo.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- ==================== 画面 1: 登录 / 注册页 ==================== -->
+  <div id="loginScreen" class="login-screen">
+    <div class="login-bg-orb orb-a"></div>
+    <div class="login-bg-orb orb-b"></div>
+    <header class="login-topbar">
+      <div class="brand-dark">
+        <img src="./freedesk-logo.svg" class="fd-brand-icon" alt="XFreeDesk" />
+        <strong class="brand-wordmark"><span class="brand-x">X</span>FreeDesk</strong>
+      </div>
+      <div class="login-top-links">
+        <button id="btnLoginE2ee" class="top-link-btn"><i data-lucide="shield-check" class="ico-sm"></i> 端到端加密</button>
+        <button id="btnLoginHelp" class="top-link-btn"><i data-lucide="help-circle" class="ico-sm"></i> 帮助中心</button>
+        <div class="win-controls">
+          <button class="wc-btn win-min" title="最小化"><i data-lucide="minus" class="ico-xs"></i></button>
+          <button class="wc-btn win-max" title="最大化/还原"><i data-lucide="square" class="ico-xs"></i></button>
+          <button class="wc-btn close win-close" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="login-body">
+      <div class="login-hero">
+        <span class="hero-eyebrow"><i data-lucide="sparkles" class="ico-xs"></i> 原生低延迟 · 跨平台远程桌面</span>
+        <h1>随时随地，<br /><span class="accent-blue">安全掌控</span>每一台设备</h1>
+        <p class="hero-desc">
+          XFreeDesk 为远程办公与 IT 运维打造低延迟、端到端加密的桌面连接体验，让跨设备协作像坐在本机前一样自然。
+        </p>
+
+        <div class="hero-features">
+          <div class="hf-item">
+            <div class="hf-icon"><i data-lucide="zap" class="ico-md"></i></div>
+            <div>
+              <strong>低延迟直连</strong>
+              <span>毫秒级即时响应</span>
+            </div>
+          </div>
+          <div class="hf-item">
+            <div class="hf-icon"><i data-lucide="shield-check" class="ico-md"></i></div>
+            <div>
+              <strong>端到端加密</strong>
+              <span>AES-256 会话通道</span>
+            </div>
+          </div>
+          <div class="hf-item">
+            <div class="hf-icon"><i data-lucide="monitor" class="ico-md"></i></div>
+            <div>
+              <strong>跨平台互通</strong>
+              <span>Windows · macOS</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stats">
+          <div><strong>原画直出</strong><span>Native 60fps · 1:1 原像素</span></div>
+          <div><strong>文件直传</strong><span>P2P 双向目录浏览与传输</span></div>
+          <div><strong>立体声音频</strong><span>Opus 10ms 低延迟转发</span></div>
+        </div>
+      </div>
+
+      <div class="login-card">
+        <h2 id="loginCardTitle">欢迎回来</h2>
+        <p id="loginCardSub" class="login-sub">选择邮箱、手机号或微信扫码登录 XFreeDesk</p>
+
+        <div class="auth-method-tabs">
+          <button class="am-btn active" data-method="email"><i data-lucide="mail" class="ico-xs"></i> 邮箱</button>
+          <button class="am-btn" data-method="phone"><i data-lucide="smartphone" class="ico-xs"></i> 手机号</button>
+          <button class="am-btn" data-method="wechat"><i data-lucide="message-circle" class="ico-xs"></i> 微信扫码</button>
+        </div>
+
+        <!-- 邮箱面板 -->
+        <div id="authPanelEmail" class="login-form">
+          <label class="l-field">
+            <span>邮箱地址</span>
+            <input id="loginEmail" type="text" placeholder="请输入邮箱地址，如 name@company.com" />
+          </label>
+          <label class="l-field">
+            <span id="emailPwdLabel">密码</span>
+            <div class="pwd-wrap">
+              <input id="loginEmailPwd" type="password" placeholder="请输入密码（不少于 6 位）" />
+              <button id="btnEyeEmail" type="button" class="eye-btn"><i data-lucide="eye" class="ico-sm"></i></button>
+            </div>
+          </label>
+          <label class="l-field hidden" id="emailRegCodeRow">
+            <span>邮箱验证码</span>
+            <div class="code-input-row">
+              <input id="emailVerifyCode" type="text" placeholder="6 位验证码" />
+              <button id="btnSendEmailCode" type="button" class="btn-outline-sm">发送验证码</button>
+            </div>
+          </label>
+        </div>
+
+        <!-- 手机号面板 -->
+        <div id="authPanelPhone" class="login-form hidden">
+          <label class="l-field">
+            <span>手机号 (+86)</span>
+            <div class="phone-input-wrap">
+              <span class="area-code">+86</span>
+              <input id="loginPhone" type="text" placeholder="请输入 11 位手机号" />
+            </div>
+          </label>
+          <label class="l-field">
+            <span>短信验证码</span>
+            <div class="code-input-row">
+              <input id="phoneSmsCode" type="text" placeholder="请输入 6 位短信验证码" />
+              <button id="btnSendSmsCode" type="button" class="btn-outline-sm">获取验证码</button>
+            </div>
+          </label>
+          <label class="l-field hidden" id="phoneRegPwdRow">
+            <span>设置登录密码</span>
+            <input id="phoneRegPwd" type="password" placeholder="至少 6 位字符" />
+          </label>
+        </div>
+
+        <!-- 微信扫码面板 (真实微信开放平台 OAuth 二维码) -->
+        <div id="authPanelWechat" class="wechat-panel hidden">
+          <div class="wx-qr-box">
+            <div class="wx-qr-frame hidden" id="wxQrFrame"></div>
+            <div class="wx-status-line" id="wxScanStatus">正在检查微信开放平台配置...</div>
+            <div class="wx-actions-row">
+              <button id="btnRefreshWxQr" type="button" class="btn-outline-sm hidden"><i data-lucide="refresh-cw" class="ico-xs"></i> 刷新二维码</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 重置密码面板 -->
+        <div id="authPanelReset" class="login-form hidden">
+          <label class="l-field">
+            <span>已注册的邮箱或手机号</span>
+            <input id="resetIdentifier" type="text" placeholder="请输入邮箱或手机号" />
+          </label>
+          <label class="l-field">
+            <span>验证码</span>
+            <div class="code-input-row">
+              <input id="resetCode" type="text" placeholder="6 位验证码" />
+              <button id="btnSendResetCode" type="button" class="btn-outline-sm">获取验证码</button>
+            </div>
+          </label>
+          <label class="l-field">
+            <span>新密码</span>
+            <input id="resetNewPwd" type="password" placeholder="至少 6 位新密码" />
+          </label>
+          <div class="wx-actions-row">
+            <button id="btnCancelReset" type="button" class="btn-outline-sm">返回登录</button>
+            <button id="btnSubmitReset" type="button" class="btn-primary-sm">确认重置密码</button>
+          </div>
+        </div>
+
+        <div id="authNoticeBanner" class="dev-code-banner hidden"></div>
+
+        <div class="login-row" id="loginRememberRow">
+          <label class="check-row"><input id="rememberDevice" type="checkbox" checked /> 记住密码</label>
+          <div class="login-links-group">
+            <button type="button" id="linkRegisterToggle" class="blue-link-btn">注册账号</button>
+            <span class="login-link-sep">·</span>
+            <button type="button" id="linkForgot" class="blue-link-btn">忘记密码？</button>
+          </div>
+        </div>
+
+        <div id="loginErrorMsg" class="login-error-line"></div>
+
+        <button id="btnLoginSubmit" class="btn-primary-blue full">安全登录</button>
+
+        <p class="login-terms">登录即表示同意 <button type="button" id="btnTermsLink" class="blue-link-btn">《服务条款》</button> 与 <button type="button" id="btnPrivacyLink" class="blue-link-btn">《隐私政策》</button></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 主工作台 ==================== -->
+  <div id="mainApp" class="app-shell hidden">
+    <header class="top-header">
+      <div class="th-left">
+        <div class="brand-dark" id="brandHomeBtn">
+          <img src="./freedesk-logo.svg" class="fd-brand-icon sm" alt="XFreeDesk" />
+          <strong class="brand-wordmark"><span class="brand-x">X</span>FreeDesk</strong>
+        </div>
+        <nav class="top-nav">
+          <button class="tn-btn active" data-page="devices">设备</button>
+          <button class="tn-btn" data-page="files">文件传输</button>
+          <button class="tn-btn" data-page="recent">会话记录</button>
+        </nav>
+      </div>
+
+      <div class="th-right">
+        <span id="topNetStatus" class="net-pill offline"><i class="dot"></i>信令未连接</span>
+        <button class="icon-circle" id="btnTopNotif" title="系统通知"><i data-lucide="bell" class="ico-sm"></i></button>
+        <button type="button" class="user-pill" id="userProfileBtn" title="切换账号 / 账号设置">
+          <span class="avatar-circle" id="userAvatarInitials"><i data-lucide="user" class="ico-xs"></i></span>
+          <span id="userDisplayName">未登录</span>
+          <i data-lucide="chevron-down" class="ico-xs"></i>
+        </button>
+        <div class="win-controls">
+          <button class="wc-btn win-min" title="最小化"><i data-lucide="minus" class="ico-xs"></i></button>
+          <button class="wc-btn win-max" title="最大化/还原"><i data-lucide="square" class="ico-xs"></i></button>
+          <button class="wc-btn close win-close" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 右上角账号下拉菜单 -->
+    <div id="userDropdownMenu" class="user-dropdown-menu hidden">
+      <div class="ud-header">
+        <div class="ud-avatar"><i data-lucide="user" class="ico-sm"></i></div>
+        <div class="ud-info">
+          <strong id="udCurrentEmail">未登录</strong>
+          <span id="udCurrentName">点击下方可切换账号</span>
+        </div>
+      </div>
+      <div id="udAccountsList" class="ud-accounts"></div>
+      <div class="ud-divider"></div>
+      <button id="btnUdSwitchAccount" class="ud-action-btn"><i data-lucide="arrow-left-right" class="ico-xs"></i> 切换 / 登录其他账号</button>
+      <button id="btnUdSettings" class="ud-action-btn"><i data-lucide="shield-check" class="ico-xs"></i> 账号与安全设置</button>
+      <button id="btnUdSignOut" class="ud-action-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 退出登录</button>
+    </div>
+
+    <!-- 右上角系统通知与更新日志下拉浮窗 -->
+    <div id="notifDropdownMenu" class="notif-dropdown-menu hidden">
+      <div class="nd-head">
+        <div>
+          <strong>系统通知与更新日志</strong>
+          <span id="ndNetMeta">信令状态检测中...</span>
+        </div>
+        <span id="ndVerBadge" class="status-badge off">v0.4.16</span>
+      </div>
+      <div id="ndChangelogList" class="nd-list"></div>
+    </div>
+
+    <div class="app-body">
+      <aside class="left-sidebar">
+        <button id="btnSidebarConnect" class="btn-primary-blue full"><i data-lucide="arrow-up-right" class="ico-sm"></i> 发起连接</button>
+
+        <div class="sb-group-label">工作台</div>
+        <button class="sb-btn active" data-page="devices"><i data-lucide="monitor" class="ico-sm"></i> 设备列表</button>
+        <button class="sb-btn" data-page="recent"><i data-lucide="clock" class="ico-sm"></i> 最近会话</button>
+        <button class="sb-btn" data-page="files"><i data-lucide="folder" class="ico-sm"></i> 文件传输</button>
+        <button class="sb-btn" data-page="favorites"><i data-lucide="star" class="ico-sm"></i> 收藏设备</button>
+
+        <div class="sb-group-label">管理</div>
+        <button class="sb-btn" data-page="settings"><i data-lucide="shield-check" class="ico-sm"></i> 设置与安全</button>
+        <button class="sb-btn" data-page="help"><i data-lucide="help-circle" class="ico-sm"></i> 帮助中心</button>
+
+        <div class="sb-spacer"></div>
+      </aside>
+
+      <main class="workspace-main">
+        <div id="hostActiveBanner" class="host-active-banner hidden">
+          <span id="hostBannerText">正在被远程控制...</span>
+          <button id="btnHostKick" class="btn-danger-sm">断开当前控制</button>
+        </div>
+
+        <div id="viewerActiveBanner" class="host-active-banner hidden">
+          <span><i data-lucide="monitor" class="ico-xs"></i> <strong id="viewerBannerText">正在远程控制中</strong></span>
+          <div style="display:flex;gap:8px;">
+            <button id="btnReturnToSession" class="btn-primary-sm">回到远程桌面</button>
+            <button id="btnViewerDisconnectBanner" class="btn-danger-sm">断开会话</button>
+          </div>
+        </div>
+
+        <!-- 页面: 设备列表 -->
+        <section id="page-devices" class="ws-page active">
+          <div class="page-head-row compact-toolbar">
+            <div class="search-box">
+              <i data-lucide="search" class="ico-xs"></i>
+              <input id="deviceSearchInput" type="text" placeholder="搜索设备名称或代码" />
+            </div>
+            <div class="page-head-actions">
+              <button id="btnRefreshDevices" class="btn-outline-sm" title="刷新在线状态"><i data-lucide="arrow-left-right" class="ico-xs"></i></button>
+              <button id="btnAddDeviceModal" class="btn-outline-sm"><i data-lucide="plus" class="ico-xs"></i> 添加设备</button>
+              <button id="btnTopConnect" class="btn-outline-sm"><i data-lucide="arrow-up-right" class="ico-xs"></i> 发起连接</button>
+            </div>
+          </div>
+
+          <div class="hero-two-col-banner">
+            <div class="htc-left">
+              <div class="htc-head">
+                <span class="htc-title">此设备</span>
+                <span class="htc-badge"><i data-lucide="shield-check" class="ico-xs"></i> 端到端加密已就绪</span>
+                <button id="btnBindSelfDevice" class="htc-bind-btn" title="绑定本机到当前账号，同账号设备可免密直连"><i data-lucide="link" class="ico-xs"></i> 绑定账号</button>
+              </div>
+              <div class="htc-creds">
+                <div class="htc-cred-item">
+                  <span class="htc-lbl">设备代码</span>
+                  <div class="htc-val-row">
+                    <strong id="heroDeviceId" class="htc-code">--- --- ---</strong>
+                    <button id="btnHeroCopyId" class="htc-icon-btn" title="复制设备代码"><i data-lucide="copy" class="ico-xs"></i></button>
+                  </div>
+                </div>
+                <div class="htc-cred-item">
+                  <span class="htc-lbl">临时密码</span>
+                  <div class="htc-val-row">
+                    <strong id="heroTempPwd" class="htc-pwd">••••••</strong>
+                    <button id="btnHeroShowPwd" class="htc-icon-btn" title="显示/隐藏"><i data-lucide="eye" class="ico-xs"></i></button>
+                    <button id="btnHeroRefreshPwd" class="htc-icon-btn" title="刷新密码"><i data-lucide="refresh-cw" class="ico-xs"></i></button>
+                    <button id="btnHeroCopyPwd" class="htc-icon-btn" title="复制密码"><i data-lucide="copy" class="ico-xs"></i></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="htc-divider"></div>
+
+            <div class="htc-right">
+              <div class="htc-head">
+                <span class="htc-title">远程控制设备</span>
+              </div>
+              <div class="htc-connect-row">
+                <div class="qcb-input-wrap">
+                  <i data-lucide="monitor" class="ico-sm"></i>
+                  <input id="quickConnectId" type="text" placeholder="输入 9 位设备代码" />
+                </div>
+                <div class="qcb-input-wrap pwd">
+                  <input id="quickConnectPwd" type="password" placeholder="临时密码" />
+                </div>
+                <button id="btnQuickConnectGo" class="btn-primary-blue">连接 <i data-lucide="arrow-right" class="ico-xs"></i></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div class="filter-pills">
+              <button class="fp-btn active" data-filter="all">全部 <span id="countAll">1</span></button>
+              <button class="fp-btn" data-filter="online">在线 <span id="countOnline">1</span></button>
+              <button class="fp-btn" data-filter="offline">离线 <span id="countOffline">0</span></button>
+              <button class="fp-btn" data-filter="fav">收藏 <span id="countFav">0</span></button>
+            </div>
+            <select id="deviceSortSelect" class="sort-select">
+              <option value="recent">最近连接优先</option>
+              <option value="name">按名称排序</option>
+              <option value="online">在线设备优先</option>
+            </select>
+          </div>
+
+          <div id="deviceCardsGrid" class="device-cards-grid"></div>
+        </section>
+
+        <!-- 页面: 最近会话 -->
+        <section id="page-recent" class="ws-page">
+          <div class="page-head-row end-only">
+            <button id="btnClearSessionHistory" class="btn-outline-sm">清空记录</button>
+          </div>
+          <div id="recentHistoryGrid" class="device-cards-grid"></div>
+        </section>
+
+        <!-- 页面: 收藏设备 -->
+        <section id="page-favorites" class="ws-page">
+          <div id="favoritesGrid" class="device-cards-grid"></div>
+        </section>
+
+        <!-- 页面: 文件传输 -->
+        <section id="page-files" class="ws-page">
+          <div class="page-head-row end-only">
+            <div class="page-head-actions">
+              <button id="btnScrollToQueue" class="btn-outline-sm"><i data-lucide="clock" class="ico-xs"></i> 传输记录</button>
+              <button id="btnFileDownloadSelected" class="btn-outline-sm"><i data-lucide="arrow-down" class="ico-xs"></i> 下载到本地</button>
+              <button id="btnFileUploadSelected" class="btn-primary-sm"><i data-lucide="arrow-up" class="ico-xs"></i> 上传到远程</button>
+            </div>
+          </div>
+
+          <div class="dual-pane-wrap">
+            <!-- 左栏：本机文件 -->
+            <div class="file-pane">
+              <div class="fp-header">
+                <div class="fp-title">
+                  <span class="fp-icon blue"><i data-lucide="monitor" class="ico-sm"></i></span>
+                  <div>
+                    <strong id="localPaneTitle">本机</strong>
+                    <span id="localPanePath" class="fp-path">加载中...</span>
+                  </div>
+                </div>
+                <div class="fp-tools">
+                  <button id="btnLocalRefresh" class="icon-mini" title="刷新"><i data-lucide="refresh-cw" class="ico-xs"></i></button>
+                </div>
+              </div>
+              <div class="fp-nav-bar">
+                <div class="fp-nav-left">
+                  <button id="btnLocalUp" class="icon-tiny" title="返回上级"><i data-lucide="arrow-left" class="ico-xs"></i></button>
+                  <select id="localDriveSelect" class="fp-drive-select" title="切换盘符"></select>
+                  <input id="localPathInput" class="fp-path-input" type="text" placeholder="输入路径按回车跳转..." />
+                </div>
+                <div class="fp-mini-search">
+                  <i data-lucide="search" class="ico-xs"></i>
+                  <input id="localSearchInput" type="text" placeholder="筛选..." />
+                </div>
+              </div>
+              <div class="fp-col-head-3">
+                <span>名称</span>
+                <span>大小</span>
+                <span>修改时间</span>
+              </div>
+              <div id="localFileList" class="fp-list"></div>
+              <div class="fp-footer">
+                <span id="localPaneFooter">0 个项目</span>
+                <span id="localSelectedCount">已选 0 项</span>
+              </div>
+            </div>
+
+            <!-- 中间传输按钮 -->
+            <div class="pane-mid-action">
+              <button id="btnSendMidArrow" class="mid-circle-btn" title="发送选中文件到远程"><i data-lucide="arrow-right" class="ico-sm"></i></button>
+            </div>
+
+            <!-- 右栏：远程文件 -->
+            <div class="file-pane">
+              <div class="fp-header">
+                <div class="fp-title">
+                  <span class="fp-icon green"><i data-lucide="laptop" class="ico-sm"></i></span>
+                  <div>
+                    <strong id="remotePaneTitle">远程设备</strong>
+                    <span id="remotePanePath" class="fp-path">未建立连接</span>
+                  </div>
+                </div>
+                <div class="fp-tools">
+                  <button id="btnRemoteRefresh" class="icon-mini" title="刷新"><i data-lucide="refresh-cw" class="ico-xs"></i></button>
+                </div>
+              </div>
+              <div class="fp-nav-bar">
+                <div class="fp-nav-left">
+                  <button id="btnRemoteUp" class="icon-tiny" title="返回上级"><i data-lucide="arrow-left" class="ico-xs"></i></button>
+                  <select id="remoteDriveSelect" class="fp-drive-select" title="切换远程盘符" disabled></select>
+                  <input id="remotePathInput" class="fp-path-input" type="text" placeholder="未连接" disabled />
+                </div>
+                <div class="fp-mini-search">
+                  <i data-lucide="search" class="ico-xs"></i>
+                  <input id="remoteSearchInput" type="text" placeholder="筛选..." />
+                </div>
+              </div>
+              <div class="fp-col-head-3">
+                <span>名称</span>
+                <span>大小</span>
+                <span>修改时间</span>
+              </div>
+              <div id="remoteFileList" class="fp-list">
+                <div class="empty-pane-hint">连接远程设备后可浏览对方目录并互传文件</div>
+              </div>
+              <div class="fp-footer">
+                <span id="remotePaneFooter">未连接</span>
+                <span id="remoteSelectedCount">已选 0 项</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="transfer-queue-card" id="transferQueueCard">
+            <div class="tq-head">
+              <div class="tq-title">
+                <strong>传输队列</strong>
+                <span id="tqActiveBadge" class="tq-badge">0 个进行中</span>
+              </div>
+              <button id="btnClearQueue" class="link-btn">清除已完成</button>
+            </div>
+            <div id="transferQueueList" class="tq-list">
+              <div class="empty-pane-hint">暂无传输任务</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 页面: 设置与安全 (双列瀑布流对齐，无嵌套菜单与重复标题) -->
+        <section id="page-settings" class="ws-page">
+          <div class="settings-two-columns">
+            <div class="settings-col">
+              <!-- 卡片 1: 账号与本机凭据 -->
+              <div class="settings-card">
+                <div class="sc-title-row">
+                  <h3><i data-lucide="user" class="ico-sm"></i> 账号与本机凭据</h3>
+                  <button id="btnSignOut" class="btn-outline-sm">退出登录</button>
+                </div>
+
+                <div class="profile-summary-row">
+                  <div class="ps-left">
+                    <div class="avatar-lg" id="settingsAvatar">LC</div>
+                    <div>
+                      <strong id="settingsUserName">林晨</strong>
+                      <span id="settingsUserIdentifier">lin.chen@freedesk.cn</span>
+                    </div>
+                  </div>
+                  <span class="status-badge on" id="profileAuthMethod">邮箱账号</span>
+                </div>
+
+                <div class="setting-row">
+                  <div><strong>本机设备名称</strong></div>
+                  <div class="inline-btns">
+                    <input id="inputDeviceName" type="text" class="compact-input" />
+                    <button id="btnSaveDeviceName" class="btn-primary-sm">保存</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>本机设备代码</strong>
+                    <span id="settingsDeviceIdDisplay">--- --- ---</span>
+                  </div>
+                  <button id="btnSettingsCopyId" class="btn-outline-sm">复制代码</button>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>临时访问密码</strong>
+                    <span>当前密码：<code id="settingsTempPwd">••••••</code></span>
+                  </div>
+                  <div class="inline-btns">
+                    <button id="btnSettingsShowPwd" class="btn-outline-sm">显示</button>
+                    <button id="btnSettingsRefreshPwd" class="btn-outline-sm">随机刷新</button>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div><strong>自定义访问密码</strong></div>
+                  <div class="inline-btns">
+                    <input id="inputCustomPwd" type="text" class="compact-input" placeholder="6~16 位固定密码" />
+                    <button id="btnSaveCustomPwd" class="btn-outline-sm">应用</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 卡片 3: 设备权限与版本信息 (放在左列保持双列平衡) -->
+              <div class="settings-card">
+                <div class="sc-title-row">
+                  <h3><i data-lucide="monitor" class="ico-sm"></i> 设备与版本信息</h3>
+                  <div class="inline-btns">
+                    <span class="status-badge off" id="appVersionBadge">XFreeDesk v0.4.19</span>
+                    <button id="btnCheckUpdate" class="btn-outline-sm">检查更新</button>
+                  </div>
+                </div>
+                <div id="updateStatusBox" class="info-callout hidden"></div>
+                <div class="setting-row">
+                  <div>
+                    <strong>本机设备型号</strong>
+                    <span>当前硬件型号与系统环境</span>
+                  </div>
+                  <span class="status-badge on" id="settingsDeviceModelBadge">正在识别...</span>
+                </div>
+                <div class="setting-row setting-row-stack">
+                  <div>
+                    <strong>主题色与外观风格</strong>
+                    <span>自定义客户端强调色与浅色 / 深色外观</span>
+                  </div>
+                  <div class="theme-picker-wrap">
+                    <div class="theme-swatches" id="themeSwatches">
+                      <button type="button" class="theme-dot active" data-theme-color="blue" style="background:#007aff" title="Apple 蓝"></button>
+                      <button type="button" class="theme-dot" data-theme-color="purple" style="background:#5856d6" title="极光紫"></button>
+                      <button type="button" class="theme-dot" data-theme-color="green" style="background:#10b981" title="翡翠绿"></button>
+                      <button type="button" class="theme-dot" data-theme-color="orange" style="background:#f97316" title="落日橙"></button>
+                      <button type="button" class="theme-dot" data-theme-color="pink" style="background:#ec4899" title="玫瑰粉"></button>
+                    </div>
+                    <select id="themeModeSelect" class="compact-select theme-mode-select">
+                      <option value="light">浅色模式</option>
+                      <option value="dark">深色模式</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-col">
+              <!-- 卡片 2: 连接与控制偏好 -->
+              <div class="settings-card">
+                <div class="sc-title-row">
+                  <h3><i data-lucide="sliders" class="ico-sm"></i> 连接与控制偏好</h3>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>允许远程控制本机</strong>
+                    <span>关闭后其他设备将无法发起连接</span>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="toggleAllowControl" type="checkbox" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>允许远程操控键鼠</strong>
+                    <span>允许控制端发送鼠标、键盘指令</span>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="toggleAllowInput" type="checkbox" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>启用远程声音传输</strong>
+                    <span>采用 Opus 高保真低延迟立体声转发系统声音</span>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="toggleEnableAudio" type="checkbox" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>被控时需本机弹窗确认</strong>
+                    <span>密码验证通过后，仍需本机点击“接受”才允许接入</span>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="toggleRequireConfirm" type="checkbox" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>自动同步剪贴板</strong>
+                    <span>聚焦远程桌面时自动同步文本剪贴板</span>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="toggleAllowClipboard" type="checkbox" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <strong>断开连接时自动锁屏</strong>
+                    <span>远程会话结束后自动锁定本机屏幕</span>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="toggleAutoLock" type="checkbox" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div><strong>默认画质预设</strong></div>
+                  <select id="hostQualitySelect" class="compact-select">
+                    <option value="native-ultra">原画质 (Native 60fps / 50Mbps)</option>
+                    <option value="balanced-60">超清高刷 (60fps / 20Mbps)</option>
+                    <option value="crisp-30">高清办公 (30fps / 10Mbps)</option>
+                    <option value="smooth-low">流畅省流 (30fps / 4Mbps)</option>
+                  </select>
+                </div>
+
+                <div class="setting-row">
+                  <div><strong>默认共享显示器</strong></div>
+                  <select id="hostDisplaySelect" class="compact-select"></select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 页面: 帮助中心 -->
+        <section id="page-help" class="ws-page">
+          <div class="device-cards-grid">
+            <div class="dev-card">
+              <strong>1. 如何被其他设备控制？</strong>
+              <p class="sub">登录账号后，在「设备列表」左上角「此设备」卡片中复制本机设备代码与临时密码发给伙伴即可。</p>
+            </div>
+            <div class="dev-card">
+              <strong>2. 如何连接伙伴电脑？</strong>
+              <p class="sub">在「远程控制设备」输入对方 9 位设备代码与密码点击「连接」，或点击「发起连接」选择原画质/只读/文件传输模式。</p>
+            </div>
+            <div class="dev-card">
+              <strong>3. 如何开启真·原画质？</strong>
+              <p class="sub">在「连接偏好」中选择“原画质 (Native 60fps / 50Mbps)”，并在远程桌面底部控制栏开启「1:1」原像素显示模式。</p>
+            </div>
+            <div class="dev-card">
+              <strong>4. macOS 无法控制鼠标怎么办？</strong>
+              <p class="sub">请在 macOS「系统设置 → 隐私与安全性 → 辅助功能」与「屏幕录制」中勾选 XFreeDesk 或运行终端。</p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ==================== 画面 3: 发起远程连接 / 连接中 ==================== -->
+  <div id="connectOverlay" class="dark-overlay hidden">
+    <header class="dark-topbar">
+      <div class="brand-dark">
+        <img src="./freedesk-logo.svg" class="fd-brand-icon sm" alt="XFreeDesk" />
+        <span>XFreeDesk</span>
+        <span class="dt-nav">发起连接 · 设备列表 · 文件传输</span>
+      </div>
+      <div class="th-right">
+        <span id="coNetStatus" class="net-pill online"><i class="dot"></i>网络良好</span>
+        <div class="win-controls">
+          <button class="wc-btn win-min" title="最小化"><i data-lucide="minus" class="ico-xs"></i></button>
+          <button class="wc-btn win-max" title="最大化/还原"><i data-lucide="square" class="ico-xs"></i></button>
+          <button class="wc-btn close win-close" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+        </div>
+      </div>
+    </header>
+
+    <div class="connect-workspace">
+      <button id="btnBackToDevices" class="back-link"><i data-lucide="arrow-left" class="ico-xs"></i> 返回设备列表</button>
+
+      <div class="connect-split">
+        <div class="co-left-card">
+          <h1>发起远程连接</h1>
+
+          <label class="co-field">
+            <div class="co-field-head">
+              <span>设备代码</span>
+              <span id="coIdFormatBadge" class="format-ok hidden"><i data-lucide="check" class="ico-xs"></i> 格式正确</span>
+            </div>
+            <input id="coTargetId" type="text" placeholder="输入 9 位设备代码，如 482 917 305" />
+          </label>
+
+          <label class="co-field">
+            <span>连接密码</span>
+            <input id="coTargetPwd" type="password" placeholder="输入对方临时密码" />
+          </label>
+
+          <div class="co-recent-chips" id="coRecentChips"></div>
+
+          <div class="co-modes">
+            <span class="co-modes-label">连接方式</span>
+            <div class="co-modes-grid">
+              <label class="mode-radio active">
+                <input type="radio" name="connectMode" value="balanced-60" checked />
+                <div>
+                  <strong>标准控制</strong>
+                  <span>键鼠与剪贴板</span>
+                </div>
+              </label>
+              <label class="mode-radio">
+                <input type="radio" name="connectMode" value="native-ultra" />
+                <div>
+                  <strong>原画质优先</strong>
+                  <span>Native 60fps</span>
+                </div>
+              </label>
+              <label class="mode-radio">
+                <input type="radio" name="connectMode" value="view-only" />
+                <div>
+                  <strong>只读观看</strong>
+                  <span>不发送键鼠</span>
+                </div>
+              </label>
+              <label class="mode-radio">
+                <input type="radio" name="connectMode" value="files-only" />
+                <div>
+                  <strong>仅文件传输</strong>
+                  <span>双栏互传文件</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <button id="btnCoStartConnect" class="btn-primary-blue full"><i data-lucide="link" class="ico-sm"></i> 连接此设备</button>
+          <div id="coErrorMsg" class="co-error"></div>
+        </div>
+
+        <div class="co-right-card">
+          <div class="co-status-row">
+            <span id="coStatePill" class="amber-pill">准备就绪</span>
+            <span id="coSessionId" class="session-id-label">会话 ID FD-READY</span>
+          </div>
+
+          <div class="co-ring-area">
+            <div id="coProgressRing" class="progress-ring">
+              <div class="ring-inner"><i data-lucide="monitor" class="ico-lg"></i></div>
+            </div>
+            <h2 id="coProgressTitle">等待发起连接</h2>
+            <p id="coProgressSub">输入设备代码与密码后点击左侧「连接此设备」</p>
+          </div>
+
+          <div class="co-stepper">
+            <div class="step-node" id="stepVerify"><i>1</i><span>验证设备</span></div>
+            <div class="step-line"></div>
+            <div class="step-node" id="stepKey"><i>2</i><span>协商密钥</span></div>
+            <div class="step-line"></div>
+            <div class="step-node" id="stepRelay"><i>3</i><span>建立通道</span></div>
+            <div class="step-line"></div>
+            <div class="step-node" id="stepEnter"><i>4</i><span>进入桌面</span></div>
+          </div>
+
+          <div class="co-meta-footer">
+            <div><span>连接方式</span><strong id="coMetaMode">标准远程控制</strong></div>
+            <div><span>信令通道</span><strong id="coMetaSignal">WebSocket / ICE</strong></div>
+            <div><span>加密通道</span><strong>DTLS / AES-256</strong></div>
+            <button id="btnCoCancel" class="btn-dark-outline"><i data-lucide="x" class="ico-xs"></i> 取消连接</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 画面 4: 远程桌面会话视图 ==================== -->
+  <div id="sessionOverlay" class="dark-overlay hidden">
+    <header class="session-topbar">
+      <div class="st-left">
+        <img src="./freedesk-logo.svg" class="fd-brand-icon sm" alt="XFreeDesk" />
+        <span>XFreeDesk</span>
+        <span class="st-divider">|</span>
+        <strong id="sessPartnerName">远程设备</strong>
+        <span id="sessPartnerId" class="st-muted">000 000 000</span>
+        <span class="enc-pill"><i data-lucide="shield-check" class="ico-xs"></i> 已加密</span>
+        <button id="tbToggleToolbar" class="tb-grip-btn" title="展开或隐藏控制工具栏">
+          <i data-lucide="grip-vertical" class="ico-xs"></i>
+          <span>工具栏</span>
+        </button>
+        <button id="tbBackToWorkspace" class="tb-grip-btn" title="切回工作台（保持连接）">
+          <i data-lucide="layout-grid" class="ico-xs"></i>
+          <span>工作台</span>
+        </button>
+      </div>
+      <div class="st-right">
+        <span><i data-lucide="clock" class="ico-xs"></i> 会话时长 <strong id="sessDuration">00:00:00</strong></span>
+        <span><i data-lucide="zap" class="ico-xs"></i> <strong id="sessRtt">- ms</strong></span>
+        <span><i data-lucide="activity" class="ico-xs"></i> <strong id="sessFps">- fps</strong></span>
+        <span id="sessResBitrate" class="st-muted">- × - · - Mbps</span>
+        <div class="win-controls">
+          <button class="wc-btn win-min" title="最小化"><i data-lucide="minus" class="ico-xs"></i></button>
+          <button class="wc-btn win-max" title="最大化/还原"><i data-lucide="square" class="ico-xs"></i></button>
+          <button class="wc-btn close win-close" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+        </div>
+      </div>
+    </header>
+
+    <div id="sessionToolbarDrawer" class="session-toolbar-drawer">
+      <div class="dock-device">
+        <strong id="dockDeviceName">Studio-Mac</strong>
+        <span id="dockStats">原画质连接中</span>
+      </div>
+      <div class="dock-divider"></div>
+      <label class="dock-toggle" title="远程键鼠控制">
+        <input id="tbEnableControl" type="checkbox" checked />
+        <i data-lucide="mouse-pointer" class="ico-xs"></i>
+        <span>键鼠</span>
+      </label>
+      <label class="dock-toggle" title="1:1 原像素显示">
+        <input id="tbPixelPerfect" type="checkbox" />
+        <span>1:1</span>
+      </label>
+      <select id="tbShortcutSelect" class="dock-select" title="发送快捷键">
+        <option value="">快捷键</option>
+        <option value="win-d">Win + D</option>
+        <option value="alt-tab">Alt + Tab</option>
+        <option value="cmd-tab">Cmd + Tab</option>
+        <option value="ctrl-alt-del">Ctrl+Shift+Esc</option>
+        <option value="lock-screen">锁屏 (Win+L / Ctrl+Cmd+Q)</option>
+      </select>
+      <select id="tbDisplaySelect" class="dock-select hidden" title="切换远程显示器"></select>
+      <label class="dock-toggle" title="开启/静音远程声音">
+        <input id="tbAudioToggle" type="checkbox" checked />
+        <i data-lucide="volume-2" class="ico-xs"></i>
+        <span>声音</span>
+      </label>
+      <button id="tbSyncClipboard" class="dock-btn" title="同步剪贴板"><i data-lucide="clipboard" class="ico-xs"></i> 剪贴板</button>
+      <button id="tbFileTransfer" class="dock-btn" title="文件传输"><i data-lucide="folder" class="ico-xs"></i> 文件</button>
+      <button id="tbScreenshot" class="dock-btn" title="截取当前画面"><i data-lucide="camera" class="ico-xs"></i> 截图</button>
+      <button id="tbFullscreen" class="dock-btn" title="全屏"><i data-lucide="maximize-2" class="ico-xs"></i> 全屏</button>
+      <select id="tbQualitySelect" class="dock-select" title="画质参考">
+        <option value="native-ultra">画质: 无限制原画</option>
+        <option value="balanced-60">画质: 超清 60fps</option>
+        <option value="crisp-30">画质: 高清</option>
+        <option value="smooth-low">画质: 流畅</option>
+      </select>
+      <button id="tbDisconnect" class="dock-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 结束会话</button>
+    </div>
+
+    <div id="stageContainer" class="stage-container fit-mode">
+      <video id="remoteVideo" autoplay playsinline muted tabindex="0"></video>
+    </div>
+
+    <div id="fileDrawer" class="session-file-drawer hidden">
+      <div class="sfd-head">
+        <div class="sfd-title-wrap">
+          <span class="sfd-icon"><i data-lucide="folder-up" class="ico-sm"></i></span>
+          <div>
+            <strong>快速文件传输</strong>
+            <span>P2P 加密通道 · 直达对方下载目录</span>
+          </div>
+        </div>
+        <button id="btnCloseFileDrawer" class="icon-mini" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+      </div>
+      <label id="fileDropZone" class="sfd-dropzone" for="fileInput">
+        <i data-lucide="upload-cloud" class="ico-md sfd-drop-ico"></i>
+        <strong>点击选择文件，或拖放到此处</strong>
+        <span>支持多选 · 也可直接 Ctrl+V 粘贴本机复制的文件</span>
+      </label>
+      <input id="fileInput" type="file" multiple class="hidden" />
+      <div id="fileTransferStatus" class="sfd-status hidden"></div>
+    </div>
+  </div>
+
+  <!-- 添加设备弹窗 -->
+  <div id="addDeviceModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>添加远程设备</h3>
+      <label class="l-field">
+        <span>设备备注名称</span>
+        <input id="modalDevAlias" type="text" placeholder="例如 Studio-Mac 或 公司电脑" />
+      </label>
+      <label class="l-field">
+        <span>9 位设备代码</span>
+        <input id="modalDevId" type="text" placeholder="例如 731 406 882" />
+      </label>
+      <label class="l-field">
+        <span>系统类型</span>
+        <select id="modalDevPlatform">
+          <option value="win32">Windows</option>
+          <option value="darwin">macOS</option>
+        </select>
+      </label>
+      <label class="l-field">
+        <span>MAC 地址 (可选，用于局域网唤醒)</span>
+        <input id="modalDevMac" type="text" placeholder="例如 AA:BB:CC:DD:EE:FF" />
+      </label>
+      <div class="modal-actions">
+        <button id="btnCancelAddDev" class="btn-outline-sm">取消</button>
+        <button id="btnConfirmAddDev" class="btn-primary-sm">保存设备</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通用信息弹窗 -->
+  <div id="infoModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="infoModalTitle">提示</h3>
+      <div id="infoModalBody" class="info-callout"></div>
+      <div class="modal-actions">
+        <button id="btnCloseInfoModal" class="btn-primary-sm">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 被控端接入确认弹窗 -->
+  <div id="incomingConfirmModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>远程连接请求</h3>
+      <div id="incomingConfirmText" class="info-callout"></div>
+      <div class="modal-actions">
+        <button id="btnRejectIncoming" class="btn-outline-sm">拒绝</button>
+        <button id="btnAcceptIncoming" class="btn-primary-sm">接受控制</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新版本右上角气泡浮窗提醒 -->
+  <div id="updatePromptModal" class="update-bubble-popover hidden">
+    <div class="ub-head">
+      <div class="ub-title-wrap">
+        <span class="ub-icon"><i data-lucide="sparkles" class="ico-xs"></i></span>
+        <h3 id="updatePromptTitle">发现新版本</h3>
+      </div>
+      <button id="btnCloseUpdateBubble" class="icon-tiny" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+    </div>
+    <div id="updatePromptBody" class="ub-body"></div>
+    <div id="updateProgressWrap" class="hidden" style="margin-top:8px;">
+      <div style="height:5px;background:rgba(0,0,0,0.08);border-radius:999px;overflow:hidden;">
+        <div id="updateProgressBar" style="height:100%;width:0%;background:#007aff;transition:width 0.2s;"></div>
+      </div>
+    </div>
+    <div class="ub-actions">
+      <button id="btnDismissUpdate" class="btn-outline-sm">稍后再说</button>
+      <button id="btnConfirmUpdate" class="btn-primary-sm">立即更新</button>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="./lucide.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

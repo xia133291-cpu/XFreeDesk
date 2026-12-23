@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XFreeDesk — 远程桌面</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body style="background:#000;overflow:hidden;">
+  <div id="sessionOverlay" class="dark-overlay">
+    <header class="session-topbar">
+      <div class="st-left">
+        <img src="./freedesk-logo.svg" alt="XFreeDesk" class="fd-brand-icon sm" />
+        <strong id="sessPartnerName">远程设备</strong>
+        <span id="sessPartnerId" class="st-muted">-</span>
+        <span class="enc-pill"><i data-lucide="shield-check" class="ico-xs"></i> 已加密</span>
+        <button id="tbToggleToolbar" class="tb-grip-btn" title="展开或隐藏控制工具栏">
+          <i data-lucide="grip-vertical" class="ico-xs"></i>
+          <span>工具栏</span>
+        </button>
+        <button id="tbBackToWorkspace" class="tb-grip-btn" title="切换到工作台窗口">
+          <i data-lucide="layout-grid" class="ico-xs"></i>
+          <span>工作台</span>
+        </button>
+      </div>
+      <div class="st-right">
+        <span><i data-lucide="clock" class="ico-xs"></i> 会话时长 <strong id="sessDuration">00:00:00</strong></span>
+        <span class="st-divider">|</span>
+        <span id="sessRtt"><i data-lucide="zap" class="ico-xs"></i> - ms</span>
+        <span id="sessFps"><i data-lucide="activity" class="ico-xs"></i> - fps</span>
+        <span id="sessRes" class="st-muted">-×-</span>
+        <div class="win-controls">
+          <button class="wc-btn win-min" title="最小化"><i data-lucide="minus" class="ico-xs"></i></button>
+          <button class="wc-btn win-max" title="最大化"><i data-lucide="square" class="ico-xs"></i></button>
+          <button class="wc-btn close win-close" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+        </div>
+      </div>
+    </header>
+
+    <div id="sessionToolbarDrawer" class="session-toolbar-drawer">
+      <label class="dock-toggle" title="远程键鼠控制">
+        <input id="tbEnableControl" type="checkbox" checked />
+        <i data-lucide="mouse-pointer" class="ico-xs"></i>
+        <span>键鼠</span>
+      </label>
+      <label class="dock-toggle" title="1:1 原像素显示">
+        <input id="tbPixelPerfect" type="checkbox" />
+        <span>1:1</span>
+      </label>
+      <select id="tbShortcutSelect" class="dock-select" title="发送快捷键">
+        <option value="">快捷键</option>
+        <option value="win-d">Win + D</option>
+        <option value="alt-tab">Alt + Tab</option>
+        <option value="cmd-tab">Cmd + Tab</option>
+        <option value="ctrl-alt-del">Ctrl+Shift+Esc</option>
+        <option value="lock-screen">锁屏 (Win+L / Ctrl+Cmd+Q)</option>
+      </select>
+      <select id="tbDisplaySelect" class="dock-select hidden" title="切换远程显示器"></select>
+      <label class="dock-toggle" title="开启/静音远程声音">
+        <input id="tbAudioToggle" type="checkbox" checked />
+        <i data-lucide="volume-2" class="ico-xs"></i>
+        <span>声音</span>
+      </label>
+      <button id="tbSyncClipboard" class="dock-btn" title="同步剪贴板文本"><i data-lucide="clipboard" class="ico-xs"></i> 剪贴板</button>
+      <button id="tbPasteFile" class="dock-btn" title="将本机已复制(Ctrl+C)的文件直接粘贴发送到对方"><i data-lucide="clipboard-paste" class="ico-xs"></i> 粘贴传文件</button>
+      <button id="tbFileTransfer" class="dock-btn" title="选择文件发送"><i data-lucide="folder" class="ico-xs"></i> 文件</button>
+      <button id="tbScreenshot" class="dock-btn" title="截取当前画面"><i data-lucide="camera" class="ico-xs"></i> 截图</button>
+      <button id="tbFullscreen" class="dock-btn" title="全屏"><i data-lucide="maximize-2" class="ico-xs"></i> 全屏</button>
+      <select id="tbQualitySelect" class="dock-select" title="画质参考">
+        <option value="native-ultra">画质: 无限制原画</option>
+        <option value="balanced-60">画质: 超清 60fps</option>
+        <option value="crisp-30">画质: 高清</option>
+        <option value="smooth-low">画质: 流畅</option>
+      </select>
+      <button id="tbDisconnect" class="dock-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 结束会话</button>
+    </div>
+
+    <div id="stageContainer" class="stage-container fit-mode">
+      <div id="sessionLoadingMask" class="session-loading-mask">
+        <div class="progress-ring spinning">
+          <div class="ring-inner"><i data-lucide="monitor" class="ico-lg"></i></div>
+        </div>
+        <strong>正在建立加密桌面画面...</strong>
+        <span>等待远端首帧渲染中</span>
+      </div>
+      <video id="remoteVideo" autoplay playsinline muted tabindex="0"></video>
+    </div>
+
+    <div id="fileDrawer" class="session-file-drawer hidden">
+      <div class="sfd-head">
+        <div class="sfd-title-wrap">
+          <span class="sfd-icon"><i data-lucide="folder-up" class="ico-sm"></i></span>
+          <div>
+            <strong>快速文件传输</strong>
+            <span>P2P 加密通道 · 直达对方下载目录</span>
+          </div>
+        </div>
+        <button id="btnCloseFileDrawer" class="icon-mini" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+      </div>
+      <label id="fileDropZone" class="sfd-dropzone" for="fileInput">
+        <i data-lucide="upload-cloud" class="ico-md sfd-drop-ico"></i>
+        <strong>点击选择文件，或拖放到此处</strong>
+        <span>支持多选 · 也可直接 Ctrl+V 粘贴本机复制的文件</span>
+      </label>
+      <input id="fileInput" type="file" multiple class="hidden" />
+      <div id="fileTransferStatus" class="sfd-status hidden"></div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="./lucide.min.js"></script>
+  <script type="module" src="./session.js"></script>
+</body>
+</html>

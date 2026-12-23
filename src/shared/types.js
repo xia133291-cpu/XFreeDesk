@@ -9,18 +9,26 @@ export const QUALITY_PRESETS = {
     },
     'balanced-60': {
         id: 'balanced-60',
-        label: '高清流畅 (60fps / 20Mbps)',
-        maxBitrateKbps: 20000,
+        label: '高清 (60fps / 40Mbps)',
+        maxBitrateKbps: 40000,
         maxFramerate: 60,
         nativeResolution: true,
         preferredCodec: 'H264',
     },
-    'crisp-30': {
-        id: 'crisp-30',
-        label: '清晰办公 (30fps / 10Mbps)',
-        maxBitrateKbps: 10000,
+    'smooth-low': {
+        id: 'smooth-low',
+        label: '流畅 (30fps / 12Mbps)',
+        maxBitrateKbps: 12000,
         maxFramerate: 30,
+        nativeResolution: false,
+        preferredCodec: 'H264',
+    },
+    auto: {
+        id: 'auto',
+        label: '自动 (智能适配)',
+        maxBitrateKbps: 60000,
+        maxFramerate: 60,
         nativeResolution: true,
-        preferredCodec: 'VP9',
+        preferredCodec: 'H264',
     },
 };

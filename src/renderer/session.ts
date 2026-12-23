@@ -379,7 +379,7 @@ function endSessionAndClose(): void {
         platform: config.hostPlatform || 'win32',
         startedAt: sessionStartMs,
         durationSec: Math.max(1, Math.floor((Date.now() - sessionStartMs) / 1000)),
-        mode: config.quality === 'native-ultra' ? '超清画质优先' : '标准远程控制',
+        mode: config.quality === 'native-ultra' ? '超清画质' : '标准远程控制',
       });
     }
   }
@@ -459,6 +459,13 @@ function bindEvents(): void {
   };
   $<HTMLSelectElement>('tbQualitySelect').onchange = (e) => {
     sendSessionCommand({ type: 'quality-change', preset: (e.target as HTMLSelectElement).value as QualityPresetId });
+  };
+  let privacyActive = false;
+  $('tbPrivacyScreen').onclick = () => {
+    privacyActive = !privacyActive;
+    $('tbPrivacyScreen').classList.toggle('active', privacyActive);
+    sendSessionCommand({ type: 'privacy-screen-toggle', enabled: privacyActive });
+    showToast(privacyActive ? '已为远端开启隐私屏保护' : '已关闭远端隐私屏保护', 'info');
   };
   $('tbSyncClipboard').onclick = async () => {
     const text = await window.remoteApi.readClipboard();

@@ -525,7 +525,7 @@
                 <div class="sc-title-row">
                   <h3><i data-lucide="monitor" class="ico-sm"></i> 设备与版本信息</h3>
                   <div class="inline-btns">
-                    <span class="status-badge off" id="appVersionBadge">XFreeDesk v0.4.20</span>
+                    <span class="status-badge off" id="appVersionBadge">XFreeDesk v0.4.21</span>
                     <button id="btnCheckUpdate" class="btn-outline-sm">检查更新</button>
                   </div>
                 </div>
@@ -633,12 +633,47 @@
                 </div>
 
                 <div class="setting-row">
+                  <div>
+                    <strong>隐私屏保护</strong>
+                    <span>被远程控制时物理屏幕显示隐私画面，防止旁人窥屏</span>
+                  </div>
+                  <label class="apple-switch">
+                    <input id="togglePrivacyScreen" type="checkbox" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row setting-row-stack">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                    <div>
+                      <strong>隐私屏画面设置</strong>
+                      <span>自定义隐私屏遮罩样式、提示文字或背景图片</span>
+                    </div>
+                    <button type="button" id="btnPreviewPrivacyScreen" class="btn-outline-sm">预览 3 秒</button>
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <select id="privacyStyleSelect" class="compact-select" style="flex:1;min-width:150px;">
+                      <option value="dark-shield">深邃极简黑屏 (默认)</option>
+                      <option value="aurora-blur">极光磨砂保护屏</option>
+                      <option value="custom-text">自定义提示文字</option>
+                      <option value="custom-image">自定义背景图片</option>
+                    </select>
+                    <button type="button" id="btnPickPrivacyImage" class="btn-outline-sm hidden">选择图片</button>
+                  </div>
+                  <div id="privacyTextRow" class="hidden" style="display:flex;gap:8px;">
+                    <input id="inputPrivacyText" type="text" class="compact-input" style="flex:1;" placeholder="例如：系统维护中，请勿操作" />
+                    <button type="button" id="btnSavePrivacyText" class="btn-primary-sm">保存</button>
+                  </div>
+                  <span id="privacyImageHint" class="hidden" style="font-size:11px;color:var(--muted);"></span>
+                </div>
+
+                <div class="setting-row">
                   <div><strong>默认画质预设</strong></div>
                   <select id="hostQualitySelect" class="compact-select">
                     <option value="native-ultra">超清画质 (60fps / 150Mbps)</option>
-                    <option value="balanced-60">超清高刷 (60fps / 20Mbps)</option>
-                    <option value="crisp-30">高清办公 (30fps / 10Mbps)</option>
-                    <option value="smooth-low">流畅省流 (30fps / 4Mbps)</option>
+                    <option value="balanced-60">高清 (60fps / 40Mbps)</option>
+                    <option value="smooth-low">流畅 (30fps / 12Mbps)</option>
+                    <option value="auto">自动 (智能适配)</option>
                   </select>
                 </div>
 
@@ -720,17 +755,17 @@
             <span class="co-modes-label">连接方式</span>
             <div class="co-modes-grid">
               <label class="mode-radio active">
-                <input type="radio" name="connectMode" value="balanced-60" checked />
+                <input type="radio" name="connectMode" value="native-ultra" checked />
                 <div>
-                  <strong>标准控制</strong>
-                  <span>键鼠与剪贴板</span>
+                  <strong>超清画质</strong>
+                  <span>60fps / 150Mbps</span>
                 </div>
               </label>
               <label class="mode-radio">
-                <input type="radio" name="connectMode" value="native-ultra" />
+                <input type="radio" name="connectMode" value="balanced-60" />
                 <div>
-                  <strong>超清画质优先</strong>
-                  <span>Native 60fps</span>
+                  <strong>标准控制</strong>
+                  <span>键鼠与剪贴板</span>
                 </div>
               </label>
               <label class="mode-radio">
@@ -779,9 +814,7 @@
           </div>
 
           <div class="co-meta-footer">
-            <div><span>连接方式</span><strong id="coMetaMode">标准远程控制</strong></div>
-            <div><span>信令通道</span><strong id="coMetaSignal">WebSocket / ICE</strong></div>
-            <div><span>加密通道</span><strong>DTLS / AES-256</strong></div>
+            <div><span>连接方式</span><strong id="coMetaMode">超清画质</strong></div>
             <button id="btnCoCancel" class="btn-dark-outline"><i data-lucide="x" class="ico-xs"></i> 取消连接</button>
           </div>
         </div>
@@ -856,9 +889,9 @@
       <button id="tbFullscreen" class="dock-btn" title="全屏"><i data-lucide="maximize-2" class="ico-xs"></i> 全屏</button>
       <select id="tbQualitySelect" class="dock-select" title="画质参考">
         <option value="native-ultra">画质: 超清画质</option>
-        <option value="balanced-60">画质: 超清 60fps</option>
-        <option value="crisp-30">画质: 高清</option>
+        <option value="balanced-60">画质: 高清</option>
         <option value="smooth-low">画质: 流畅</option>
+        <option value="auto">画质: 自动</option>
       </select>
       <button id="tbDisconnect" class="dock-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 结束会话</button>
     </div>

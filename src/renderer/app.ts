@@ -77,6 +77,9 @@ interface RemoteApi {
   startNativeCapture: (opts: { displayId: string; maxFrameRate: number }) => Promise<{ ok: boolean; port?: number; width?: number; height?: number }>;
   stopNativeCapture: () => Promise<void>;
   onHostCursorShape: (cb: (shape: string) => void) => void;
+  showPrivacyScreen: (opts: { style?: string; customText?: string; customImage?: string }) => Promise<void>;
+  hidePrivacyScreen: () => Promise<void>;
+  pickPrivacyImage: () => Promise<string | null>;
 }
 
 declare global {
@@ -87,12 +90,13 @@ declare global {
 
 const PRESETS: Record<
   QualityPresetId,
-  { maxBitrateKbps: number; maxFramerate: number; preferredCodec: 'VP9' | 'H264' }
+  { maxBitrateKbps: number; maxFramerate: number; preferredCodec: 'VP9' | 'H264'; scaleDown: number; degradation: RTCDegradationPreference }
 > = {
-  'native-ultra': { maxBitrateKbps: 150000, maxFramerate: 60, preferredCodec: 'VP9' },
-  'balanced-60': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264' },
-  'crisp-30': { maxBitrateKbps: 16000, maxFramerate: 30, preferredCodec: 'VP9' },
-  'smooth-low': { maxBitrateKbps: 6000, maxFramerate: 30, preferredCodec: 'H264' },
+  'native-ultra': { maxBitrateKbps: 150000, maxFramerate: 60, preferredCodec: 'VP9', scaleDown: 1.0, degradation: 'maintain-resolution' },
+  'balanced-60': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
+  'crisp-30': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
+  'smooth-low': { maxBitrateKbps: 12000, maxFramerate: 30, preferredCodec: 'H264', scaleDown: 1.5, degradation: 'maintain-framerate' },
+  auto: { maxBitrateKbps: 60000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'balanced' },
 };
 
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
@@ -487,6 +491,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.21', date: '12-23', notes: '新增隐私屏保护与自定义隐私画面、超清画质升级至 150Mbps 与 AV1/VP9 优先、重构四档画质与智能自适应逻辑、连接界面默认选中超清画质、升级端到端加密与帮助中心阅读弹窗。' },
   { version: 'v0.4.20', date: '12-23', notes: '优化大文件 P2P 分片流控防止传输卡顿、增强剪贴板文件识别与复制粘贴直传、升级《服务条款》与《隐私政策》文档阅读器。' },
   { version: 'v0.4.19', date: '12-23', notes: '重塑主题色系、修复设置页排版与已登录账号绑定凭证自动续签、全面升级官网设计与功能介绍。' },
   { version: 'v0.4.18', date: '12-23', notes: '修复原画质码率与清晰度策略、无保存设备时误显信令未连接、文件传输弹窗毛玻璃重塑与复制粘贴中文文件识别，优化后台登录设备展示与设置页排版。' },
@@ -1224,6 +1229,13 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
       viewerName: msg.fromDeviceName || '远程设备',
       viewerId: formatId(msg.fromDeviceId),
     }).catch(() => {});
+    if (settings.enablePrivacyScreen) {
+      window.remoteApi.showPrivacyScreen({
+        style: settings.privacyScreenStyle || 'dark-shield',
+        customText: settings.privacyScreenText,
+        customImage: settings.privacyScreenImage,
+      }).catch(() => {});
+    }
 
     sendSignal({
       type: 'connect-accepted',
@@ -1254,14 +1266,13 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
         const parsed = JSON.parse(m.data) as RemoteInputEvent;
         if (parsed.type === 'quality-change' && hostVideoSender) {
           try {
-            const p = PRESETS[parsed.preset];
+            const p = PRESETS[parsed.preset] || PRESETS['native-ultra'];
             const params = hostVideoSender.getParameters();
             if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-            params.encodings[0].maxBitrate = (p.maxBitrateKbps > 0 ? p.maxBitrateKbps : 150000) * 1000;
+            params.encodings[0].maxBitrate = p.maxBitrateKbps * 1000;
             params.encodings[0].maxFramerate = p.maxFramerate;
-            params.encodings[0].scaleResolutionDownBy =
-              parsed.preset === 'smooth-low' ? 2.0 : parsed.preset === 'crisp-30' ? 1.25 : 1.0;
-            params.degradationPreference = parsed.preset === 'smooth-low' ? 'balanced' : 'maintain-resolution';
+            params.encodings[0].scaleResolutionDownBy = p.scaleDown;
+            params.degradationPreference = p.degradation;
             await hostVideoSender.setParameters(params);
           } catch {
             // ignore unsupported parameter changes
@@ -1278,6 +1289,18 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
             await hostVideoSender.replaceTrack(nextTrack);
             activeHostDisplayId = nextDisp.id;
             await window.remoteApi.startInputController(nextDisp.displayId);
+          }
+          return;
+        }
+        if (parsed.type === 'privacy-screen-toggle') {
+          if (parsed.enabled) {
+            window.remoteApi.showPrivacyScreen({
+              style: settings.privacyScreenStyle || 'dark-shield',
+              customText: settings.privacyScreenText,
+              customImage: settings.privacyScreenImage,
+            }).catch(() => {});
+          } else {
+            window.remoteApi.hidePrivacyScreen().catch(() => {});
           }
           return;
         }
@@ -1350,10 +1373,10 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
       try {
         const params = hostVideoSender.getParameters();
         if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-        params.encodings[0].maxBitrate = (preset.maxBitrateKbps > 0 ? preset.maxBitrateKbps : 150000) * 1000;
+        params.encodings[0].maxBitrate = preset.maxBitrateKbps * 1000;
         params.encodings[0].maxFramerate = preset.maxFramerate;
-        params.encodings[0].scaleResolutionDownBy = 1.0;
-        params.degradationPreference = (settings.defaultQuality || 'native-ultra') === 'smooth-low' ? 'balanced' : 'maintain-resolution';
+        params.encodings[0].scaleResolutionDownBy = preset.scaleDown;
+        params.degradationPreference = preset.degradation;
         await hostVideoSender.setParameters(params);
       } catch {
         // ignore if codec rejects parameter tuning
@@ -1379,6 +1402,7 @@ async function cleanupHostSession(): Promise<void> {
     nativeCaptureWs = null;
   }
   window.remoteApi.stopNativeCapture().catch(() => {});
+  window.remoteApi.hidePrivacyScreen().catch(() => {});
   if (hostPc) { hostPc.close(); hostPc = null; }
   if (hostStream) { for (const t of hostStream.getTracks()) t.stop(); hostStream = null; }
   hostVideoSender = null;
@@ -1582,7 +1606,7 @@ function cleanupViewerSession(): void {
       platform: 'win32',
       startedAt: sessionStartMs,
       durationSec: dur,
-      mode: pendingConnectQuality === 'native-ultra' ? '超清画质优先' : '标准远程控制',
+      mode: pendingConnectQuality === 'native-ultra' ? '超清画质' : '标准远程控制',
     };
     const nextHist = [rec, ...(settings.sessionHistory || []).filter((s) => s.deviceId !== rec.deviceId)].slice(0, 30);
     settings.sessionHistory = nextHist;
@@ -1986,7 +2010,22 @@ async function init(): Promise<void> {
   $<HTMLInputElement>('toggleRequireConfirm').checked = settings.requireConfirm ?? false;
   $<HTMLInputElement>('toggleAllowClipboard').checked = settings.allowClipboard ?? true;
   $<HTMLInputElement>('toggleAutoLock').checked = settings.autoLockOnDisconnect ?? false;
-  $<HTMLSelectElement>('hostQualitySelect').value = settings.defaultQuality;
+  $<HTMLInputElement>('togglePrivacyScreen').checked = settings.enablePrivacyScreen ?? false;
+  $<HTMLSelectElement>('privacyStyleSelect').value = settings.privacyScreenStyle || 'dark-shield';
+  $<HTMLInputElement>('inputPrivacyText').value = settings.privacyScreenText || '';
+  const syncPrivacyUi = () => {
+    const st = $<HTMLSelectElement>('privacyStyleSelect').value;
+    $('privacyTextRow').classList.toggle('hidden', st !== 'custom-text');
+    $('btnPickPrivacyImage').classList.toggle('hidden', st !== 'custom-image');
+    const imgHint = $('privacyImageHint');
+    imgHint.classList.toggle('hidden', st !== 'custom-image');
+    if (st === 'custom-image') {
+      imgHint.textContent = settings.privacyScreenImage ? '已配置自定义隐私屏图片' : '尚未选择图片（支持 PNG / JPG / WEBP，8MB 以内）';
+    }
+  };
+  syncPrivacyUi();
+  $<HTMLSelectElement>('hostQualitySelect').value =
+    settings.defaultQuality === 'crisp-30' ? 'balanced-60' : settings.defaultQuality || 'native-ultra';
 
   $<HTMLSelectElement>('hostDisplaySelect').innerHTML = displays
     .map((d) => `<option value="${d.id}">${d.name} (${d.physicalWidth}×${d.physicalHeight})</option>`)
@@ -2387,14 +2426,12 @@ async function init(): Promise<void> {
   };
 
   // 登录页顶部弹窗与工作台通用弹窗
-  $('btnLoginE2ee').onclick = () =>
-    showInfoModal('端到端加密说明', 'FreeDesk 所有远程桌面画面、键鼠指令与文件传输均基于 WebRTC DTLS / SRTP 与 AES-256 加密通道点对点传输，中继节点无法解密会话内容。');
-  $('btnLoginHelp').onclick = () =>
-    showInfoModal('快速帮助', '1. 新用户请点击「注册账号」，获取邮箱验证码完成注册即可登录。<br/>2. 登录后在「设备列表」即可查看本机设备代码与临时密码。<br/>3. 输入伙伴设备代码与密码即可建立超清远程连接。');
-  const DOC_CONTENT: Record<'terms' | 'privacy', { title: string; icon: string; html: string }> = {
+  const DOC_CONTENT: Record<'terms' | 'privacy' | 'e2ee' | 'help', { title: string; subtitle: string; icon: string; pair: ['terms' | 'privacy', string, 'terms' | 'privacy', string] | ['e2ee' | 'help', string, 'e2ee' | 'help', string]; html: string }> = {
     terms: {
       title: 'XFreeDesk 服务条款',
+      subtitle: '生效日期：2026 年 12 月 23 日 · 跨平台远程桌面协议规范',
       icon: 'scroll-text',
+      pair: ['terms', '服务条款', 'privacy', '隐私政策'],
       html: `
         <div class="doc-reader-callout"><strong>核心摘要：</strong>XFreeDesk 仅用于已获得明确授权的远程协助、个人跨设备办公与 IT 运维管理。任何未经设备所有者许可的接入均被严格禁止。</div>
         <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>服务内容与授权范围</h4><p>XFreeDesk 为您提供跨平台超清画质远程桌面控制、双向文件传输、剪贴板同步及音频转发服务。您在发起每一次远程连接前，须确保已获得目标设备所有者的明确知情与授权。</p></div>
@@ -2405,7 +2442,9 @@ async function init(): Promise<void> {
     },
     privacy: {
       title: 'XFreeDesk 隐私政策',
+      subtitle: '生效日期：2026 年 12 月 23 日 · 跨平台远程桌面协议规范',
       icon: 'shield-check',
+      pair: ['terms', '服务条款', 'privacy', '隐私政策'],
       html: `
         <div class="doc-reader-callout"><strong>隐私承诺：</strong>所有远程桌面音视频流与文件传输均通过 DTLS / AES-256 端到端加密直传，XFreeDesk 服务端不录制、不存储、不解析您的屏幕画面、键鼠输入或文件内容。</div>
         <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>我们收集的必要信息</h4><p>为完成账号认证、设备在线状态同步与安全审计，我们仅收集您主动提供的邮箱/手机号、设备识别码、设备名称/硬件型号以及必要的登录 IP 与时间记录。</p></div>
@@ -2414,22 +2453,59 @@ async function init(): Promise<void> {
         <div class="doc-reader-section"><h4><span class="doc-sec-num">04</span>您的权利与账号管理</h4><p>您可随时在客户端「设置与安全」中修改或清除自定义密码、关闭远程控制权限、退出或切换账号，或联系管理员注销账号并清理关联设备绑定记录。</p></div>
       `,
     },
+    e2ee: {
+      title: '端到端加密安全架构',
+      subtitle: 'DTLS / SRTP + AES-256 · 零画面与文件留存',
+      icon: 'shield-check',
+      pair: ['e2ee', '端到端加密', 'help', '帮助中心'],
+      html: `
+        <div class="doc-reader-callout"><strong>零内容留存：</strong>XFreeDesk 所有远程桌面画面、键鼠指令与传输文件均基于 WebRTC DTLS / SRTP 与 AES-256 通道点对点加密传输，信令服务器与中继节点均无法解密会话内容。</div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>点对点会话密钥协商</h4><p>每次建立远程连接时，主控端与被控端直接完成 DTLS 握手与临时会话密钥协商，媒体流与控制指令全程密文传输，有效防范中间人窃听或篡改。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">02</span>双重鉴权与被控确认</h4><p>支持临时随机密码、固定安全密码与同账号绑定免密直连（基于签名 Token 校验）；开启「被控时需本机弹窗确认」后，未经本机同意的任何请求都会被直接拦截。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">03</span>全链路可控与隐私守护</h4><p>被控期间桌面右上角将常驻悬浮提醒并支持一键断开；会话结束后支持自动锁定本机屏幕，且历史会话与密码配置均优先保存在本地。</p></div>
+      `,
+    },
+    help: {
+      title: 'XFreeDesk 使用指南与帮助中心',
+      subtitle: '快速上手 · 画质调节 · 文件传输 · 权限说明',
+      icon: 'help-circle',
+      pair: ['e2ee', '端到端加密', 'help', '帮助中心'],
+      html: `
+        <div class="doc-reader-callout"><strong>快速上手：</strong>3 步即可完成跨设备超清远程控制——登录账号、获取 9 位设备代码（或同账号绑定）、发起连接。</div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">01</span>注册登录与多账号切换</h4><p>点击「注册账号」输入邮箱并完成验证码校验即可登录；支持勾选「记住密码」，后续可在工作台右上角头像下拉菜单一键切换账号。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">02</span>发起连接与同账号免密</h4><p>在「设备列表」输入对方 9 位设备代码与密码即可连接；两台设备登录同一账号并点击「绑定账号」后，无需再手动输入密码即可一键直连。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">03</span>超清画质与文件传输</h4><p>控制窗口顶部工具栏支持随时切换「超清画质 (60fps / 150Mbps)」「1:1」像素模式与多显示器；点击「文件」或使用 Ctrl+V 即可高速发送文件至对方下载目录。</p></div>
+        <div class="doc-reader-section"><h4><span class="doc-sec-num">04</span>macOS 被控权限设置</h4><p>当 macOS 作为被控端时，请在「系统设置 → 隐私与安全性」中为 XFreeDesk 勾选「屏幕录制」与「辅助功能」权限，即可正常显示桌面与响应键鼠操作。</p></div>
+      `,
+    },
   };
-  const openDocReader = (tab: 'terms' | 'privacy') => {
-    $('docReaderHeading').textContent = DOC_CONTENT[tab].title;
-    $('docReaderBody').innerHTML = DOC_CONTENT[tab].html;
+  let activeDocTab: 'terms' | 'privacy' | 'e2ee' | 'help' = 'terms';
+  const openDocReader = (tab: 'terms' | 'privacy' | 'e2ee' | 'help') => {
+    activeDocTab = tab;
+    const item = DOC_CONTENT[tab];
+    const [leftKey, leftLabel, rightKey, rightLabel] = item.pair;
+    $('docReaderHeading').textContent = item.title;
+    const subEl = document.querySelector('.doc-reader-title > div > span');
+    if (subEl) subEl.textContent = item.subtitle;
+    $('docReaderBody').innerHTML = item.html;
     $('docReaderBody').scrollTop = 0;
     const iconBox = $('docReaderIconBox');
-    iconBox.innerHTML = `<i data-lucide="${DOC_CONTENT[tab].icon}" class="ico-md"></i>`;
-    $('docTabTerms').classList.toggle('active', tab === 'terms');
-    $('docTabPrivacy').classList.toggle('active', tab === 'privacy');
+    iconBox.innerHTML = `<i data-lucide="${item.icon}" class="ico-md"></i>`;
+    $('docTabTerms').textContent = leftLabel;
+    $('docTabPrivacy').textContent = rightLabel;
+    $('docTabTerms').setAttribute('data-doc-key', leftKey);
+    $('docTabPrivacy').setAttribute('data-doc-key', rightKey);
+    $('docTabTerms').classList.toggle('active', tab === leftKey);
+    $('docTabPrivacy').classList.toggle('active', tab === rightKey);
     $('docReaderModal').classList.remove('hidden');
     refreshIcons();
   };
+  $('btnLoginE2ee').onclick = () => openDocReader('e2ee');
+  $('btnLoginHelp').onclick = () => openDocReader('help');
   $('btnTermsLink').onclick = () => openDocReader('terms');
   $('btnPrivacyLink').onclick = () => openDocReader('privacy');
-  $('docTabTerms').onclick = () => openDocReader('terms');
-  $('docTabPrivacy').onclick = () => openDocReader('privacy');
+  $('docTabTerms').onclick = () => openDocReader(($('docTabTerms').getAttribute('data-doc-key') as any) || 'terms');
+  $('docTabPrivacy').onclick = () => openDocReader(($('docTabPrivacy').getAttribute('data-doc-key') as any) || 'privacy');
   $('btnCloseDocReader').onclick = () => $('docReaderModal').classList.add('hidden');
   $('btnAckDocReader').onclick = () => $('docReaderModal').classList.add('hidden');
   $('btnCloseInfoModal').onclick = () => {
@@ -2736,7 +2812,7 @@ async function init(): Promise<void> {
       pendingConnectQuality = val === 'native-ultra' ? 'native-ultra' : 'balanced-60';
       $('coMetaMode').textContent =
         val === 'native-ultra'
-          ? '超清画质优先'
+          ? '超清画质'
           : val === 'files-only'
             ? '仅文件传输'
             : val === 'view-only'
@@ -2837,6 +2913,42 @@ async function init(): Promise<void> {
   };
   $<HTMLInputElement>('toggleAutoLock').onchange = async (e) => {
     settings = await window.remoteApi.updateSettings({ autoLockOnDisconnect: (e.target as HTMLInputElement).checked });
+  };
+  $<HTMLInputElement>('togglePrivacyScreen').onchange = async (e) => {
+    settings = await window.remoteApi.updateSettings({ enablePrivacyScreen: (e.target as HTMLInputElement).checked });
+  };
+  $<HTMLSelectElement>('privacyStyleSelect').onchange = async (e) => {
+    const style = (e.target as HTMLSelectElement).value as any;
+    settings = await window.remoteApi.updateSettings({ privacyScreenStyle: style });
+    $('privacyTextRow').classList.toggle('hidden', style !== 'custom-text');
+    $('btnPickPrivacyImage').classList.toggle('hidden', style !== 'custom-image');
+    $('privacyImageHint').classList.toggle('hidden', style !== 'custom-image');
+    if (style === 'custom-image') {
+      $('privacyImageHint').textContent = settings.privacyScreenImage ? '已配置自定义隐私屏图片' : '尚未选择图片（支持 PNG / JPG / WEBP，8MB 以内）';
+    }
+  };
+  $('btnSavePrivacyText').onclick = async () => {
+    const txt = $<HTMLInputElement>('inputPrivacyText').value.trim();
+    settings = await window.remoteApi.updateSettings({ privacyScreenText: txt });
+    showToast('已保存隐私屏提示文字', 'success');
+  };
+  $('btnPickPrivacyImage').onclick = async () => {
+    const dataUrl = await window.remoteApi.pickPrivacyImage();
+    if (!dataUrl) return;
+    settings = await window.remoteApi.updateSettings({ privacyScreenImage: dataUrl, privacyScreenStyle: 'custom-image' });
+    $('privacyImageHint').textContent = '已配置自定义隐私屏图片';
+    $('privacyImageHint').classList.remove('hidden');
+    showToast('已设置隐私屏背景图片', 'success');
+  };
+  $('btnPreviewPrivacyScreen').onclick = async () => {
+    await window.remoteApi.showPrivacyScreen({
+      style: settings.privacyScreenStyle || 'dark-shield',
+      customText: $<HTMLInputElement>('inputPrivacyText').value.trim() || settings.privacyScreenText,
+      customImage: settings.privacyScreenImage,
+    });
+    setTimeout(() => {
+      window.remoteApi.hidePrivacyScreen().catch(() => {});
+    }, 3000);
   };
   $<HTMLSelectElement>('hostQualitySelect').onchange = async (e) => {
     settings = await window.remoteApi.updateSettings({ defaultQuality: (e.target as HTMLSelectElement).value as QualityPresetId });

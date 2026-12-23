@@ -4,6 +4,8 @@ import {
   BrowserWindow,
   clipboard,
   desktopCapturer,
+  dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   screen,
@@ -24,6 +26,7 @@ import type { AppSettings, DisplaySourceInfo, RemoteInputEvent, SavedDevice } fr
 let mainWindow: BrowserWindow | null = null;
 let sessionWindow: BrowserWindow | null = null;
 let hostHudWindow: BrowserWindow | null = null;
+let privacyScreenWindows: BrowserWindow[] = [];
 let captureProc: ChildProcess | null = null;
 let tray: Tray | null = null;
 let signalingHandle: SignalingServerHandle | null = null;
@@ -203,6 +206,87 @@ function hideHostHud(): void {
     hostHudWindow.close();
   }
   hostHudWindow = null;
+}
+
+function hidePrivacyScreen(): void {
+  try {
+    globalShortcut.unregister('CommandOrControl+Alt+Shift+P');
+  } catch {
+    // ignore
+  }
+  for (const w of privacyScreenWindows) {
+    if (w && !w.isDestroyed()) {
+      try { w.close(); } catch { /* ignore */ }
+    }
+  }
+  privacyScreenWindows = [];
+}
+
+function showPrivacyScreen(opts: { style?: string; customText?: string; customImage?: string }): void {
+  hidePrivacyScreen();
+  const style = opts.style || 'dark-shield';
+  const safeText = (opts.customText || '远程维护中，已开启隐私屏保护').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c] || ''));
+  const imgUrl = opts.customImage && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(opts.customImage) ? opts.customImage : '';
+
+  const bgCss =
+    style === 'custom-image' && imgUrl
+      ? `background:#0b0d12 url("${imgUrl}") center/cover no-repeat;`
+      : style === 'aurora-blur'
+        ? `background:radial-gradient(circle at 20% 20%, rgba(0,122,255,0.38), transparent 45%), radial-gradient(circle at 80% 75%, rgba(56,189,248,0.28), transparent 48%), #0a0e17;`
+        : `background:#07090d;`;
+
+  const cardHtml =
+    style === 'custom-image' && imgUrl
+      ? `<div class="corner-pill">🔒 隐私屏保护中 · 本机按 Ctrl+Alt+Shift+P 退出</div>`
+      : `<div class="card">
+          <div class="shield"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <h1>${style === 'custom-text' ? safeText : 'XFreeDesk 隐私屏保护已开启'}</h1>
+          <p>${style === 'custom-text' ? '当前设备正在安全远程维护中' : '远端正在加密操作本机，物理屏幕已对周围视线隐藏'}</p>
+          <span class="hint">本机按 Ctrl + Alt + Shift + P 可随时退出隐私屏</span>
+        </div>`;
+
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body{width:100%;height:100%;${bgCss}font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif;color:#f5f5f7;overflow:hidden;user-select:none;display:flex;align-items:center;justify-content:center}
+    .card{text-align:center;padding:40px 48px;border-radius:24px;background:rgba(20,24,33,0.72);backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,0.1);box-shadow:0 24px 64px rgba(0,0,0,0.5);max-width:560px}
+    .shield{width:68px;height:68px;border-radius:18px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.28);display:inline-flex;align-items:center;justify-content:center;margin-bottom:20px}
+    h1{font-size:24px;font-weight:700;letter-spacing:-0.02em;margin-bottom:10px}
+    p{font-size:14px;color:#9ca3af;line-height:1.6;margin-bottom:18px}
+    .hint{display:inline-block;font-size:12px;color:#93c5fd;background:rgba(59,130,246,0.14);padding:6px 14px;border-radius:999px}
+    .corner-pill{position:fixed;right:24px;bottom:24px;padding:8px 14px;border-radius:999px;background:rgba(15,18,25,0.78);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,0.14);font-size:12px;color:#e5e7eb}
+  </style></head><body>${cardHtml}</body></html>`;
+
+  const dataUrl = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
+  for (const disp of screen.getAllDisplays()) {
+    const win = new BrowserWindow({
+      x: disp.bounds.x,
+      y: disp.bounds.y,
+      width: disp.bounds.width,
+      height: disp.bounds.height,
+      frame: false,
+      transparent: false,
+      backgroundColor: '#07090d',
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      focusable: false,
+      hasShadow: false,
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    });
+    win.setContentProtection(true);
+    win.setIgnoreMouseEvents(true);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.loadURL(dataUrl);
+    privacyScreenWindows.push(win);
+  }
+  try {
+    globalShortcut.register('CommandOrControl+Alt+Shift+P', () => hidePrivacyScreen());
+  } catch {
+    // ignore shortcut conflict
+  }
 }
 
 let autoUpdaterInitialized = false;
@@ -468,6 +552,34 @@ ipcMain.handle('show-host-hud', (_ev, info: { viewerName: string; viewerId: stri
 
 ipcMain.handle('hide-host-hud', () => {
   hideHostHud();
+});
+
+ipcMain.handle('show-privacy-screen', (_ev, opts: { style?: string; customText?: string; customImage?: string }) => {
+  showPrivacyScreen(opts || {});
+});
+
+ipcMain.handle('hide-privacy-screen', () => {
+  hidePrivacyScreen();
+});
+
+ipcMain.handle('pick-privacy-image', async () => {
+  const res = await dialog.showOpenDialog({
+    title: '选择隐私屏背景图片',
+    properties: ['openFile'],
+    filters: [{ name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const fp = res.filePaths[0];
+  try {
+    const st = fs.statSync(fp);
+    if (st.size > 8 * 1024 * 1024) return null;
+    const ext = path.extname(fp).toLowerCase().replace('.', '') || 'png';
+    const mime = ext === 'jpg' ? 'jpeg' : ext;
+    const b64 = fs.readFileSync(fp).toString('base64');
+    return `data:image/${mime};base64,${b64}`;
+  } catch {
+    return null;
+  }
 });
 
 ipcMain.on('hud-disconnect-host', () => {

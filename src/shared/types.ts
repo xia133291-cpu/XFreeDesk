@@ -1,4 +1,4 @@
-export type QualityPresetId = 'native-ultra' | 'balanced-60' | 'crisp-30' | 'smooth-low';
+export type QualityPresetId = 'native-ultra' | 'balanced-60' | 'crisp-30' | 'smooth-low' | 'auto';
 
 export interface QualityPreset {
   id: QualityPresetId;
@@ -20,26 +20,34 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
   },
   'balanced-60': {
     id: 'balanced-60',
-    label: '超清高刷 (60fps / 20Mbps)',
-    shortLabel: '超清',
-    maxBitrateKbps: 20000,
+    label: '高清 (60fps / 40Mbps)',
+    shortLabel: '高清',
+    maxBitrateKbps: 40000,
     maxFramerate: 60,
     preferredCodec: 'H264',
   },
   'crisp-30': {
     id: 'crisp-30',
-    label: '高清办公 (30fps / 10Mbps)',
+    label: '高清 (60fps / 40Mbps)',
     shortLabel: '高清',
-    maxBitrateKbps: 10000,
-    maxFramerate: 30,
-    preferredCodec: 'VP9',
+    maxBitrateKbps: 40000,
+    maxFramerate: 60,
+    preferredCodec: 'H264',
   },
   'smooth-low': {
     id: 'smooth-low',
-    label: '流畅省流 (30fps / 4Mbps)',
+    label: '流畅 (30fps / 12Mbps)',
     shortLabel: '流畅',
-    maxBitrateKbps: 4000,
+    maxBitrateKbps: 12000,
     maxFramerate: 30,
+    preferredCodec: 'H264',
+  },
+  auto: {
+    id: 'auto',
+    label: '自动 (智能适配)',
+    shortLabel: '自动',
+    maxBitrateKbps: 60000,
+    maxFramerate: 60,
     preferredCodec: 'H264',
   },
 };
@@ -110,6 +118,7 @@ export interface BoundDevice {
 
 export type ThemeColorId = 'blue' | 'purple' | 'green' | 'orange' | 'pink';
 export type ThemeModeId = 'light' | 'dark';
+export type PrivacyScreenStyle = 'dark-shield' | 'aurora-blur' | 'custom-text' | 'custom-image';
 
 export interface AppSettings {
   deviceId: string;
@@ -130,6 +139,10 @@ export interface AppSettings {
   recentAccounts?: RecentAccount[];
   themeColor?: ThemeColorId;
   themeMode?: ThemeModeId;
+  enablePrivacyScreen?: boolean;
+  privacyScreenStyle?: PrivacyScreenStyle;
+  privacyScreenText?: string;
+  privacyScreenImage?: string;
 }
 
 export type SignalingMessage =
@@ -182,4 +195,5 @@ export type RemoteInputEvent =
   | { type: 'clipboard-sync'; text: string }
   | { type: 'quality-change'; preset: QualityPresetId }
   | { type: 'switch-display'; displayId: string }
-  | { type: 'displays-info'; displays: Array<{ id: string; name: string; res: string }>; activeId: string };
+  | { type: 'displays-info'; displays: Array<{ id: string; name: string; res: string }>; activeId: string }
+  | { type: 'privacy-screen-toggle'; enabled: boolean };

@@ -98,4 +98,8 @@ contextBridge.exposeInMainWorld('remoteApi', {
   onHostCursorShape: (cb: (shape: string) => void): void => {
     ipcRenderer.on('host-cursor-shape', (_ev, shape) => cb(shape));
   },
+  showPrivacyScreen: (opts: { style?: string; customText?: string; customImage?: string }): Promise<void> =>
+    ipcRenderer.invoke('show-privacy-screen', opts),
+  hidePrivacyScreen: (): Promise<void> => ipcRenderer.invoke('hide-privacy-screen'),
+  pickPrivacyImage: (): Promise<string | null> => ipcRenderer.invoke('pick-privacy-image'),
 });

@@ -46,7 +46,7 @@ a { text-decoration: none; color: inherit; }
 .brand-logo { width: 30px; height: 30px; display: block; }
 .brand-logo.sm { width: 22px; height: 22px; }
 .brand-wordmark { font-size: 17px; font-weight: 800; letter-spacing: -0.4px; color: #0f2557; line-height: 1; }
-.brand-wordmark .brand-x {
+.brand-x {
   background: linear-gradient(135deg, #38bdf8 0%, #007aff 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;

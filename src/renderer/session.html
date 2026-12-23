@@ -23,6 +23,11 @@
           <i data-lucide="layout-grid" class="ico-xs"></i>
           <span>工作台</span>
         </button>
+        <div id="displayBar" class="topbar-display-bar hidden">
+          <div id="displayTabs" class="display-tabs"></div>
+          <button id="btnSplitScreen" class="display-tab" title="同屏分栏同时浏览控制所有扩展屏"><i data-lucide="columns-2" class="ico-xs"></i> 分屏</button>
+          <button id="btnMultiWindow" class="display-tab" title="为扩展屏打开独立窗口"><i data-lucide="app-window" class="ico-xs"></i> 多窗口</button>
+        </div>
       </div>
       <div class="st-right">
         <span><i data-lucide="clock" class="ico-xs"></i> 会话时长 <strong id="sessDuration">00:00:00</strong></span>
@@ -75,14 +80,6 @@
         <option value="auto">画质: 自动</option>
       </select>
       <button id="tbDisconnect" class="dock-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 结束会话</button>
-    </div>
-
-    <div id="displayBar" class="session-display-bar hidden">
-      <div id="displayTabs" class="display-tabs"></div>
-      <div class="display-bar-actions">
-        <button id="btnSplitScreen" class="dock-btn" title="同屏分栏同时浏览控制所有扩展屏"><i data-lucide="columns-2" class="ico-xs"></i> 分屏浏览</button>
-        <button id="btnMultiWindow" class="dock-btn" title="为扩展屏打开独立窗口"><i data-lucide="app-window" class="ico-xs"></i> 多窗口浏览</button>
-      </div>
     </div>
 
     <div id="stageContainer" class="stage-container fit-mode">

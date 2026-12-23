@@ -26,7 +26,27 @@ export interface SignalingServerHandle {
   close: () => Promise<void>;
 }
 
-const TOKEN_SECRET = process.env.TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
+function loadOrCreateTokenSecret(): string {
+  if (process.env.TOKEN_SECRET) return process.env.TOKEN_SECRET;
+  const secretPath = path.join(os.homedir(), '.xfreedesk_token_secret');
+  try {
+    if (fs.existsSync(secretPath)) {
+      const s = fs.readFileSync(secretPath, 'utf-8').trim();
+      if (s.length >= 32) return s;
+    }
+  } catch {
+    // ignore
+  }
+  const fresh = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(secretPath, fresh, { mode: 0o600 });
+  } catch {
+    // ignore
+  }
+  return fresh;
+}
+
+const TOKEN_SECRET = loadOrCreateTokenSecret();
 
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');

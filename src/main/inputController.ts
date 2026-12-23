@@ -211,6 +211,7 @@ public static class NativeInput {
         int absX = (int)Math.Round(((px - vx) * 65535.0) / Math.Max(1, vw - 1));
         int absY = (int)Math.Round(((py - vy) * 65535.0) / Math.Max(1, vh - 1));
 
+        SetCursorPos(px, py);
         INPUT[] inp = new INPUT[1];
         inp[0].type = 0; // INPUT_MOUSE
         inp[0].u.mi.dx = absX;
@@ -241,6 +242,7 @@ public static class NativeInput {
 
     public static void RunLoop() {
         SetProcessDPIAware();
+        SystemParametersInfo(0x0057, 0, IntPtr.Zero, 0);
         loopRunning = true;
         try {
             string line;

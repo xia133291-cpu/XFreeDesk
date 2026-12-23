@@ -18,6 +18,7 @@ interface DirEntry {
 }
 
 interface RemoteApi {
+  platform: string;
   getPlatformInfo: () => Promise<{ platform: string; screenPermission: string; deviceModel?: string }>;
   getDisplays: () => Promise<DisplaySourceInfo[]>;
   getSettings: () => Promise<AppSettings>;
@@ -379,13 +380,15 @@ function setStepperStep(step: 1 | 2 | 3 | 4): void {
 }
 
 // ==================== 渲染设备卡片 ====================
-async function ensureAuthToken(): Promise<string | null> {
+async function ensureAuthToken(forceRefresh = false): Promise<string | null> {
   if (!settings.userAccount?.loggedIn) return null;
-  if (settings.userAccount.authToken) return settings.userAccount.authToken;
+  if (!forceRefresh && settings.userAccount.authToken) return settings.userAccount.authToken;
   const saved = (settings.recentAccounts || []).find(
     (a) => a.identifier === settings.userAccount?.identifier && a.savedPassword
   );
-  if (!saved?.savedPassword || settings.userAccount.authMethod !== 'email') return null;
+  if (!saved?.savedPassword || settings.userAccount.authMethod !== 'email') {
+    return forceRefresh ? null : (settings.userAccount.authToken || null);
+  }
   try {
     const res = await apiPost<{ token?: string; user: { id?: string; displayName: string; identifier: string } }>(
       '/api/auth/login',
@@ -408,16 +411,25 @@ async function ensureAuthToken(): Promise<string | null> {
 }
 
 async function syncAccountBoundDevices(): Promise<void> {
-  const token = await ensureAuthToken();
+  let token = await ensureAuthToken();
   if (!token) {
     accountBoundDevices = [];
     updateBindSelfButton();
     return;
   }
   try {
-    const res = await fetch(`${getAuthBaseUrl()}/api/devices/mine`, {
+    let res = await fetch(`${getAuthBaseUrl()}/api/devices/mine`, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (res.status === 401) {
+      const refreshed = await ensureAuthToken(true);
+      if (refreshed) {
+        token = refreshed;
+        res = await fetch(`${getAuthBaseUrl()}/api/devices/mine`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+    }
     const data = (await res.json()) as { ok?: boolean; devices?: typeof accountBoundDevices };
     if (data.ok && Array.isArray(data.devices)) {
       accountBoundDevices = data.devices;
@@ -445,24 +457,33 @@ async function bindCurrentDeviceToAccount(silent = true): Promise<boolean> {
     if (!silent) showToast('请先登录账号后再绑定设备', 'error');
     return false;
   }
-  const token = await ensureAuthToken();
+  let token = await ensureAuthToken();
   if (!token) {
     if (!silent) showToast('当前登录会话缺少绑定凭证，请退出后重新登录一次即可绑定', 'error');
     return false;
   }
   try {
-    const res = await fetch(`${getAuthBaseUrl()}/api/devices/bind`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        deviceId: settings.deviceId,
-        deviceName: settings.deviceName,
-        platform,
-      }),
-    });
+    const postBind = (t: string) =>
+      fetch(`${getAuthBaseUrl()}/api/devices/bind`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${t}`,
+        },
+        body: JSON.stringify({
+          deviceId: settings.deviceId,
+          deviceName: settings.deviceName,
+          platform,
+        }),
+      });
+    let res = await postBind(token);
+    if (res.status === 401) {
+      const refreshed = await ensureAuthToken(true);
+      if (refreshed) {
+        token = refreshed;
+        res = await postBind(token);
+      }
+    }
     const data = (await res.json()) as { ok?: boolean; error?: string };
     if (data.ok) {
       if (!silent) showToast('本机已绑定到当前账号，其他设备登录同账号可免密直连', 'success');
@@ -538,6 +559,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.25', date: '12-23', notes: '多屏标签页/分屏/多窗口集成至会话顶栏、macOS 全面适配原生红绿灯与安全边距、服务端持久化 TOKEN_SECRET 实现更新免重新登录、修复建立桌面阶段闪退及被控端鼠标可见与控制恢复。' },
   { version: 'v0.4.24', date: '12-23', notes: '新增 macOS DMG 原生自更新流程（彻底解决 ShipIt 签名校验失败）、修复 Mac 连接 Windows 闪退与剪贴板路径容错、修复同账号已绑定设备免密直连、放行扩展屏独立多窗口权限。' },
   { version: 'v0.4.23', date: '12-23', notes: '切换为原生鼠标控制模式（被控端可见鼠标，彻底消除 Excel 等应用双光标）、多屏混合 DPI 物理坐标精准映射、支持扩展屏多标签页切换/分屏浏览/独立多窗口控制、超清画质改用硬件低延迟 H264 与 120Hz 鼠标采样。' },
   { version: 'v0.4.22', date: '12-23', notes: '升级 4 通道并行 WebRTC 文件传输与零拷贝分片加速、新增实时传输速率与文件大小显示、支持多选文件与文件夹传输并保存至指定目标目录、支持勾选删除本机/远程文件、修复文件列表点击卡顿与传输队列排版问题。' },
@@ -2537,6 +2559,7 @@ function bindVideoInputEvents(): void {
 async function init(): Promise<void> {
   const info = await window.remoteApi.getPlatformInfo();
   platform = info.platform;
+  document.body.classList.toggle('platform-darwin', platform === 'darwin');
   if (info.deviceModel) localDeviceModel = info.deviceModel;
   settings = await window.remoteApi.getSettings();
   applyTheme(settings.themeColor || 'blue', settings.themeMode || 'light');

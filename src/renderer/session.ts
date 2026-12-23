@@ -843,7 +843,16 @@ async function handleOffer(sdp: string): Promise<void> {
       if (!viewerPc) return;
       if (viewerPc.connectionState === 'connected') {
         startSessionTimers();
-      } else if (viewerPc.connectionState === 'failed' || viewerPc.connectionState === 'closed') {
+      } else if (viewerPc.connectionState === 'failed') {
+        showToast('P2P 视频通道连接失败，请检查网络后重试', 'error');
+        const mask = $('sessionLoadingMask');
+        if (!mask.classList.contains('hidden')) {
+          const strong = mask.querySelector('strong');
+          const span = mask.querySelector('span');
+          if (strong) strong.textContent = 'P2P 连接失败';
+          if (span) span.textContent = '请关闭窗口后重新发起连接';
+        }
+      } else if (viewerPc.connectionState === 'closed') {
         endSessionAndClose();
       }
     };
@@ -978,6 +987,9 @@ function getNormalizedVideoCoords(e: MouseEvent): { xNorm: number; yNorm: number
 }
 
 function bindEvents(): void {
+  if (window.remoteApi.platform === 'darwin') {
+    document.body.classList.add('platform-darwin');
+  }
   (window as any).lucide?.createIcons();
 
   for (const b of Array.from(document.querySelectorAll('.win-min'))) {

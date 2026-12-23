@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { AppSettings, DisplaySourceInfo, RemoteInputEvent, SavedDevice } from '../shared/types';
 
 contextBridge.exposeInMainWorld('remoteApi', {
+  platform: process.platform,
   getPlatformInfo: (): Promise<{ platform: string; screenPermission: string }> =>
     ipcRenderer.invoke('get-platform-info'),
   getDisplays: (): Promise<DisplaySourceInfo[]> =>

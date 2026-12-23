@@ -60,7 +60,7 @@ function createWindow(): void {
     backgroundColor: '#f5f5f7',
     title: 'XFreeDesk — 超清远程控制',
     icon: appIconPath,
-    frame: false,
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { frame: false }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -574,7 +574,7 @@ ipcMain.handle('open-session-window', (_ev, info: Record<string, unknown>) => {
     height: 820,
     minWidth: 900,
     minHeight: 600,
-    frame: false,
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { frame: false }),
     backgroundColor: '#000000',
     icon: appIcon,
     title: `XFreeDesk — ${String(info.hostName || '远程桌面')}`,
@@ -856,6 +856,9 @@ ipcMain.handle('stop-native-capture', () => {
 });
 
 ipcMain.handle('input-start', (_event, displayId: string) => {
+  if (process.platform === 'darwin') {
+    try { systemPreferences.isTrustedAccessibilityClient(true); } catch { /* ignore */ }
+  }
   const displays = screen.getAllDisplays();
   const toBounds = (d: Electron.Display) => {
     if (process.platform === 'win32') {

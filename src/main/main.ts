@@ -1,4 +1,4 @@
-import { spawn, ChildProcess } from 'child_process';
+import { spawn, execFile, ChildProcess } from 'child_process';
 import {
   app,
   BrowserWindow,
@@ -25,6 +25,7 @@ import type { AppSettings, DisplaySourceInfo, RemoteInputEvent, SavedDevice } fr
 
 let mainWindow: BrowserWindow | null = null;
 let sessionWindow: BrowserWindow | null = null;
+const detachedDisplayWindows = new Map<string, BrowserWindow>();
 let hostHudWindow: BrowserWindow | null = null;
 let privacyScreenWindows: BrowserWindow[] = [];
 let captureProc: ChildProcess | null = null;
@@ -421,6 +422,7 @@ function setupAutoUpdater(): void {
 app.on('window-all-closed', async () => {
   inputController.stop();
   stopNativeCaptureProc();
+  stopNativeCoreProc();
   if (signalingHandle) {
     await signalingHandle.close();
     signalingHandle = null;
@@ -478,12 +480,33 @@ function getHardwareModel(): string {
   return cachedDeviceModel;
 }
 
+function getFriendlyOsVersion(): string {
+  if (process.platform === 'win32') {
+    const rel = os.release();
+    const build = Number(rel.split('.')[2] || 0);
+    return build >= 22000 ? `Windows 11 (Build ${build})` : `Windows 10 (${rel})`;
+  }
+  if (process.platform === 'darwin') {
+    const sysVer = typeof (process as NodeJS.Process & { getSystemVersion?: () => string }).getSystemVersion === 'function'
+      ? (process as NodeJS.Process & { getSystemVersion: () => string }).getSystemVersion()
+      : os.release();
+    return `macOS ${sysVer}`;
+  }
+  return `${process.platform} ${os.release()}`;
+}
+
 ipcMain.handle('get-platform-info', () => {
   const screenPermission =
     process.platform === 'darwin'
       ? systemPreferences.getMediaAccessStatus('screen')
       : 'granted';
-  return { platform: process.platform, screenPermission, deviceModel: getHardwareModel() };
+  return {
+    platform: process.platform,
+    screenPermission,
+    deviceModel: getHardwareModel(),
+    appVersion: app.getVersion(),
+    osVersion: getFriendlyOsVersion(),
+  };
 });
 
 ipcMain.handle('get-settings', () => configStore.get());
@@ -499,26 +522,26 @@ ipcMain.handle('get-displays', async (): Promise<DisplaySourceInfo[]> => {
     thumbnailSize: { width: 320, height: 180 },
   });
 
-  return sources.map((src, index) => {
-    const matched =
-      displays.find((d) => String(d.id) === src.display_id) ||
-      displays[index] ||
-      screen.getPrimaryDisplay();
-
+  // Always enumerate every OS display from screen.getAllDisplays() even if desktopCapturer
+  // collapses multiple monitors into a single "Entire screen" source on some drivers.
+  return displays.map((matched, index) => {
+    const src =
+      sources.find((s) => s.display_id && s.display_id === String(matched.id)) ||
+      sources[index];
     const scaleFactor = matched.scaleFactor || 1;
     const width = matched.bounds.width;
     const height = matched.bounds.height;
 
     return {
-      id: src.id,
-      name: src.name,
+      id: src?.id || `screen:${matched.id}:${index}`,
+      name: (matched as { label?: string }).label || src?.name || `显示器 ${index + 1}`,
       displayId: String(matched.id),
       width,
       height,
       scaleFactor,
       physicalWidth: Math.round(width * scaleFactor),
       physicalHeight: Math.round(height * scaleFactor),
-      thumbnailDataUrl: src.thumbnail.toDataURL(),
+      thumbnailDataUrl: src ? src.thumbnail.toDataURL() : '',
     };
   });
 });
@@ -604,11 +627,118 @@ ipcMain.handle('open-session-window', (_ev, info: Record<string, unknown>) => {
       sessionWindow.webContents.send('session-signal', pendingSessionSignals.shift());
     }
   });
+
+  // Proactively watch local clipboard for copied files even before user switches back to session window,
+  // using zero-spawn C++ buffer inspection when clipboard only holds text or is empty.
+  let lastClipFileHint = '';
+  const clipWatchInterval = setInterval(() => {
+    if (!sessionWindow || sessionWindow.isDestroyed()) return;
+    try {
+      const fmts = clipboard.availableFormats();
+      const hasFileFmt =
+        fmts.includes('text/uri-list') ||
+        (process.platform === 'darwin' && fmts.includes('public.file-url'));
+      let fnwHex = '';
+      let shellIdLen = 0;
+      if (process.platform === 'win32') {
+        try {
+          const fnw = clipboard.readBuffer('FileNameW');
+          if (fnw && fnw.length >= 4) fnwHex = fnw.toString('hex');
+        } catch {
+          /* ignore */
+        }
+        try {
+          const sid = clipboard.readBuffer('Shell IDList Array');
+          if (sid) shellIdLen = sid.length;
+        } catch {
+          /* ignore */
+        }
+      }
+      if (!hasFileFmt && !fnwHex) {
+        lastClipFileHint = '';
+        return;
+      }
+      const nextHint = `${fmts.join(',')}|${fnwHex}|${shellIdLen}`;
+      if (nextHint !== lastClipFileHint) {
+        lastClipFileHint = nextHint;
+        if (!sessionWindow.webContents.isLoading()) {
+          sessionWindow.webContents.send('session-signal', { type: 'local-clipboard-files-changed' });
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }, 350);
+
   sessionWindow.on('closed', () => {
+    clearInterval(clipWatchInterval);
+    for (const dw of detachedDisplayWindows.values()) {
+      try { if (!dw.isDestroyed()) dw.close(); } catch { /* ignore */ }
+    }
+    detachedDisplayWindows.clear();
     sessionWindow = null;
     pendingSessionSignals = [];
     mainWindow?.webContents.send('session-ended-notify', null);
   });
+});
+
+ipcMain.handle('open-detached-display-window', (_ev, opts: {
+  displayId: string;
+  displayIndex: number;
+  name: string;
+  res: string;
+  hostName: string;
+  wsPort: number;
+  screenX: number;
+  screenY: number;
+}) => {
+  const existing = detachedDisplayWindows.get(opts.displayId);
+  if (existing && !existing.isDestroyed()) {
+    existing.focus();
+    return true;
+  }
+  const winW = 1280;
+  const winH = 720;
+  const x = Math.round((opts.screenX || 200) - winW / 2);
+  const y = Math.max(0, Math.round((opts.screenY || 120) - 24));
+  const dw = new BrowserWindow({
+    width: winW,
+    height: winH,
+    x,
+    y,
+    minWidth: 640,
+    minHeight: 360,
+    title: `${opts.hostName || '远程设备'} - ${opts.name} (${opts.res})`,
+    autoHideMenuBar: true,
+    backgroundColor: '#000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  dw.setMenuBarVisibility(false);
+  detachedDisplayWindows.set(opts.displayId, dw);
+  dw.loadFile(path.join(__dirname, '..', 'renderer', 'session-detached.html'), {
+    query: {
+      wsPort: String(opts.wsPort),
+      displayIndex: String(opts.displayIndex),
+      displayId: opts.displayId,
+      name: opts.name,
+      res: opts.res,
+      hostName: opts.hostName || '远程设备',
+    },
+  });
+  dw.on('closed', () => {
+    detachedDisplayWindows.delete(opts.displayId);
+    if (sessionWindow && !sessionWindow.isDestroyed()) {
+      sessionWindow.webContents.send('session-signal', {
+        type: 'detached-display-closed',
+        displayId: opts.displayId,
+      });
+    }
+  });
+  return true;
 });
 
 ipcMain.on('focus-main-window', () => {
@@ -855,6 +985,166 @@ ipcMain.handle('stop-native-capture', () => {
   stopNativeCaptureProc();
 });
 
+let nativeCoreProc: ChildProcess | null = null;
+
+function stopNativeCoreProc(): void {
+  if (nativeCoreProc) {
+    const p = nativeCoreProc;
+    nativeCoreProc = null;
+    try {
+      p.stdin?.write(`${JSON.stringify({ type: 'quit' })}\n`);
+      p.stdin?.end();
+    } catch {
+      /* ignore */
+    }
+    setTimeout(() => {
+      try { if (!p.killed) p.kill(); } catch { /* ignore */ }
+    }, 300);
+  }
+}
+
+function resolveNativeCoreBinary(): string | null {
+  const plat = process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
+  const exe = process.platform === 'win32' ? 'xfreedesk-core.exe' : 'xfreedesk-core';
+  const candidates = [
+    path.join(__dirname, '..', '..', 'assets', 'bin', plat, exe).replace('app.asar', 'app.asar.unpacked'),
+    path.join(__dirname, '..', '..', 'native', 'rust-core', 'target', 'release', exe),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) {
+      if (process.platform !== 'win32') {
+        try { fs.chmodSync(c, 0o755); } catch { /* ignore */ }
+      }
+      return c;
+    }
+  }
+  return null;
+}
+
+ipcMain.handle('start-native-core', async (_ev, opts: {
+  mode: 'host' | 'viewer';
+  sessionId: string;
+  secret: string;
+  relayWsUrl: string;
+  udpRelay?: string;
+  stunAddr?: string;
+  displayIndex?: number;
+  displayIds?: string[];
+  maxFps?: number;
+  bitrateKbps?: number;
+}) => {
+  stopNativeCoreProc();
+  const binPath = resolveNativeCoreBinary();
+  if (!binPath) return { ok: false, error: 'binary-not-found' };
+
+  const args = [
+    '--mode', opts.mode,
+    '--session', opts.sessionId,
+    '--secret', opts.secret,
+    '--relay-ws', opts.relayWsUrl,
+    '--udp-relay', opts.udpRelay || '121.41.198.211:9421',
+    '--stun', opts.stunAddr || '121.41.198.211:3478',
+    '--display', String(opts.displayIndex ?? 0),
+    '--fps', String(opts.maxFps || 60),
+    '--bitrate', String(opts.bitrateKbps || 16000),
+  ];
+
+  return new Promise<{ ok: boolean; localWsPort?: number; error?: string }>((resolve) => {
+    let settled = false;
+    const proc = spawn(binPath, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    nativeCoreProc = proc;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        stopNativeCoreProc();
+        resolve({ ok: false, error: 'timeout' });
+      }
+    }, 6000);
+
+    if (opts.mode === 'host') {
+      const allDisplays = screen.getAllDisplays();
+      const ordered = (opts.displayIds && opts.displayIds.length > 0)
+        ? opts.displayIds.map((id) => allDisplays.find((d) => String(d.id) === id)).filter((d): d is Electron.Display => Boolean(d))
+        : allDisplays;
+      const list = ordered.length > 0 ? ordered : allDisplays;
+      const rects = list.map((d) => {
+        if (process.platform === 'win32') {
+          const r = screen.dipToScreenRect(null, d.bounds);
+          return [r.x, r.y, r.width, r.height];
+        }
+        return [d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height];
+      });
+      try {
+        proc.stdin?.write(`${JSON.stringify({ type: 'display-rects', rects })}\n`);
+      } catch {
+        /* ignore */
+      }
+    }
+
+    let stdoutBuf = '';
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      stdoutBuf += chunk.toString('utf8');
+      let nl = stdoutBuf.indexOf('\n');
+      while (nl !== -1) {
+        const line = stdoutBuf.slice(0, nl).trim();
+        stdoutBuf = stdoutBuf.slice(nl + 1);
+        if (line.startsWith('READY:')) {
+          const port = Number(line.slice(6).trim());
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve({ ok: true, localWsPort: port });
+          }
+        } else if (line.startsWith('ENDPOINTS:')) {
+          try {
+            const parsed = JSON.parse(line.slice(10));
+            if (Array.isArray(parsed) && mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('native-core-endpoints', parsed);
+            }
+          } catch {
+            /* ignore */
+          }
+        } else if (line.startsWith('CLIPBOARD_TEXT:')) {
+          try {
+            const text = JSON.parse(line.slice(15));
+            if (typeof text === 'string' && text.length > 0) clipboard.writeText(text);
+          } catch {
+            /* ignore */
+          }
+        }
+        nl = stdoutBuf.indexOf('\n');
+      }
+    });
+
+    proc.stderr?.on('data', (d: Buffer) => {
+      console.error('[xfreedesk-core]', d.toString('utf8').trim());
+    });
+
+    proc.on('exit', () => {
+      if (nativeCoreProc === proc) nativeCoreProc = null;
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ ok: false, error: 'exited' });
+      }
+    });
+  });
+});
+
+ipcMain.on('send-native-core-cmd', (_ev, cmd: unknown) => {
+  if (nativeCoreProc && nativeCoreProc.stdin && !nativeCoreProc.stdin.destroyed) {
+    try {
+      nativeCoreProc.stdin.write(`${JSON.stringify(cmd)}\n`);
+    } catch {
+      /* ignore */
+    }
+  }
+});
+
+ipcMain.handle('stop-native-core', () => {
+  stopNativeCoreProc();
+});
+
 ipcMain.handle('input-start', (_event, displayId: string) => {
   if (process.platform === 'darwin') {
     try { systemPreferences.isTrustedAccessibilityClient(true); } catch { /* ignore */ }
@@ -895,91 +1185,119 @@ ipcMain.handle('write-clipboard', (_ev, text: string) => {
   clipboard.writeText(text);
 });
 
-ipcMain.handle('read-clipboard-files', async () => {
-  const { execFile } = await import('child_process');
-  const readPaths = (): Promise<string[]> =>
-    new Promise((resolve) => {
-      if (process.platform === 'win32') {
-        const directPaths: string[] = [];
-        try {
-          const buf = clipboard.readBuffer('FileNameW');
-          if (buf && buf.length >= 4) {
-            const decoded = buf.toString('utf16le').replace(/\0+$/, '').trim();
-            if (decoded && fs.existsSync(decoded)) directPaths.push(decoded);
-          }
-        } catch {
-          // ignore
-        }
-        const psScript = [
-          '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-          'Add-Type -AssemblyName System.Windows.Forms',
-          '$list = @()',
-          '$f = [System.Windows.Forms.Clipboard]::GetFileDropList()',
-          'if ($f -and $f.Count -gt 0) { $list = @($f | ForEach-Object { [string]$_ }) }',
-          'if ($list.Count -eq 0) { $obj = [System.Windows.Forms.Clipboard]::GetDataObject(); if ($obj -and $obj.GetDataPresent([System.Windows.Forms.DataFormats]::FileDrop)) { $d = $obj.GetData([System.Windows.Forms.DataFormats]::FileDrop); if ($d) { $list = @($d | ForEach-Object { [string]$_ }) } } }',
-          'if ($list.Count -gt 0) {',
-          '  $json = $list | ConvertTo-Json -Compress',
-          '  if ($list.Count -eq 1) { $json = "[" + $json + "]" }',
-          '  [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))',
-          '}',
-        ].join('; ');
-        execFile(
-          'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-STA', '-Command', psScript],
-          { windowsHide: true, timeout: 8000 },
-          (err, stdout) => {
-            if (!err && stdout && stdout.trim()) {
-              try {
-                const json = Buffer.from(stdout.trim(), 'base64').toString('utf8');
-                const parsed = JSON.parse(json);
-                if (Array.isArray(parsed)) {
-                  const merged = Array.from(new Set([...parsed.filter((s) => typeof s === 'string' && s.trim()), ...directPaths]));
-                  return resolve(merged);
-                }
-              } catch {
-                // fallback to directPaths
-              }
-            }
-            resolve(directPaths);
-          }
-        );
-      } else if (process.platform === 'darwin') {
-        try {
-          const raw = clipboard.read('public.file-url');
-          if (!raw) return resolve([]);
-          resolve(
-            raw
-              .split(/\r?\n/)
-              .map((line) => line.trim())
-              .filter(Boolean)
-              .map((line) => {
-                const stripped = line.replace(/^file:\/\//, '');
-                try { return decodeURIComponent(stripped); } catch { return stripped; }
-              })
-          );
-        } catch {
-          resolve([]);
-        }
-      } else {
-        resolve([]);
+async function readClipboardFilePathsFast(): Promise<string[]> {
+  if (process.platform === 'win32') {
+    const directPaths: string[] = [];
+    try {
+      const buf = clipboard.readBuffer('FileNameW');
+      if (buf && buf.length >= 4) {
+        const decoded = buf.toString('utf16le').replace(/\0+$/, '').trim();
+        if (decoded && fs.existsSync(decoded)) directPaths.push(decoded);
       }
+    } catch {
+      // ignore
+    }
+    let hasUriList = false;
+    try {
+      hasUriList = clipboard.availableFormats().includes('text/uri-list');
+    } catch {
+      // ignore
+    }
+    // Instant 0ms fast-exit when clipboard only holds plain text / image (no explorer file drop)
+    if (!hasUriList && directPaths.length === 0) {
+      return [];
+    }
+    const binPath = resolveNativeCoreBinary();
+    if (binPath) {
+      return new Promise((resolve) => {
+        execFile(binPath, ['--read-clipboard-files'], { windowsHide: true, timeout: 2000 }, (err, stdout) => {
+          if (!err && stdout && stdout.trim()) {
+            try {
+              const parsed = JSON.parse(stdout.trim());
+              if (Array.isArray(parsed)) {
+                return resolve(
+                  Array.from(new Set([...parsed.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())), ...directPaths]))
+                );
+              }
+            } catch {
+              // fallback
+            }
+          }
+          resolve(directPaths);
+        });
+      });
+    }
+    const psScript = [
+      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+      'Add-Type -AssemblyName System.Windows.Forms',
+      '$f = [System.Windows.Forms.Clipboard]::GetFileDropList()',
+      '$list = if ($f -and $f.Count -gt 0) { @($f | ForEach-Object { [string]$_ }) } else { @() }',
+      'if ($list.Count -gt 0) {',
+      '  $json = $list | ConvertTo-Json -Compress',
+      '  if ($list.Count -eq 1) { $json = "[" + $json + "]" }',
+      '  [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))',
+      '}',
+    ].join('; ');
+    return new Promise((resolve) => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', psScript], { windowsHide: true, timeout: 5000 }, (err, stdout) => {
+        if (!err && stdout && stdout.trim()) {
+          try {
+            const parsed = JSON.parse(Buffer.from(stdout.trim(), 'base64').toString('utf8'));
+            if (Array.isArray(parsed)) {
+              return resolve(Array.from(new Set([...parsed.filter((s) => typeof s === 'string' && s.trim()), ...directPaths])));
+            }
+          } catch {
+            // fallback
+          }
+        }
+        resolve(directPaths);
+      });
     });
+  }
+  if (process.platform === 'darwin') {
+    try {
+      const raw = clipboard.read('public.file-url');
+      if (!raw) return [];
+      return raw
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          const stripped = line.replace(/^file:\/\//, '');
+          try { return decodeURIComponent(stripped); } catch { return stripped; }
+        });
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
 
-  const paths = await readPaths();
-  const out: Array<{ name: string; size: number; bytes: Uint8Array }> = [];
+async function collectClipboardFiles(includeBytes: true): Promise<Array<{ name: string; size: number; bytes: Uint8Array }>>;
+async function collectClipboardFiles(includeBytes: false): Promise<Array<{ name: string; size: number; path: string }>>;
+async function collectClipboardFiles(includeBytes: boolean): Promise<Array<any>> {
+  const paths = await readClipboardFilePathsFast();
+  const out: Array<any> = [];
   for (const p of paths.slice(0, 10)) {
     try {
       const st = fs.statSync(p);
-      if (st.isFile()) {
+      if (!st.isFile()) continue;
+      if (includeBytes) {
         const buf = fs.readFileSync(p);
         out.push({ name: path.basename(p), size: buf.byteLength, bytes: new Uint8Array(buf) });
+      } else {
+        out.push({ name: path.basename(p), size: st.size, path: p });
       }
     } catch {
       // ignore inaccessible file
     }
   }
   return out;
-});
+}
+
+ipcMain.handle('read-clipboard-file-meta', () => collectClipboardFiles(false));
+
+ipcMain.handle('read-clipboard-files', () => collectClipboardFiles(true));
 
 ipcMain.handle('save-paste-temp-file', (_ev, fileName: string, bytes: Uint8Array) => {
   const safeBase = path.basename(fileName) || 'pasted-file';
@@ -991,10 +1309,15 @@ ipcMain.handle('save-paste-temp-file', (_ev, fileName: string, bytes: Uint8Array
 });
 
 ipcMain.handle('write-clipboard-files', async (_ev, filePaths: string[]) => {
-  const { execFile } = await import('child_process');
   const valid = (filePaths || []).filter((p) => p && fs.existsSync(p));
   if (valid.length === 0) return false;
   if (process.platform === 'win32') {
+    const binPath = resolveNativeCoreBinary();
+    if (binPath) {
+      return new Promise<boolean>((resolve) => {
+        execFile(binPath, ['--write-clipboard-files', ...valid], { windowsHide: true, timeout: 2000 }, (err) => resolve(!err));
+      });
+    }
     const b64Paths = Buffer.from(JSON.stringify(valid), 'utf8').toString('base64');
     return new Promise<boolean>((resolve) => {
       execFile(

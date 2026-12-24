@@ -19,21 +19,23 @@
           <i data-lucide="grip-vertical" class="ico-xs"></i>
           <span>工具栏</span>
         </button>
-        <button id="tbBackToWorkspace" class="tb-grip-btn" title="切换到工作台窗口">
-          <i data-lucide="layout-grid" class="ico-xs"></i>
-          <span>工作台</span>
-        </button>
         <div id="displayBar" class="topbar-display-bar hidden">
           <div id="displayTabs" class="display-tabs"></div>
-          <button id="btnSplitScreen" class="display-tab" title="同屏分栏同时浏览控制所有扩展屏"><i data-lucide="columns-2" class="ico-xs"></i> 分屏</button>
-          <button id="btnMultiWindow" class="display-tab" title="为扩展屏打开独立窗口"><i data-lucide="app-window" class="ico-xs"></i> 多窗口</button>
         </div>
       </div>
       <div class="st-right">
         <span><i data-lucide="clock" class="ico-xs"></i> 会话时长 <strong id="sessDuration">00:00:00</strong></span>
         <span class="st-divider">|</span>
-        <span id="sessRtt"><i data-lucide="zap" class="ico-xs"></i> - ms</span>
-        <span id="sessFps"><i data-lucide="activity" class="ico-xs"></i> - fps</span>
+        <button id="btnNetDetails" type="button" class="net-pill-btn net-good" title="点击查看网络详情">
+          <svg class="net-bars" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <rect x="1.5" y="10" width="2.5" height="4.5" rx="0.8"/>
+            <rect x="5.5" y="7" width="2.5" height="7.5" rx="0.8"/>
+            <rect x="9.5" y="4" width="2.5" height="10.5" rx="0.8"/>
+            <rect x="13.5" y="1.5" width="2.5" height="13" rx="0.8"/>
+          </svg>
+          <span id="sessRttVal">- ms</span>
+        </button>
+        <span id="sessFps"><i data-lucide="activity" class="ico-xs"></i> <span id="sessFpsVal">- fps</span></span>
         <span id="sessRes" class="st-muted">-×-</span>
         <div class="win-controls">
           <button class="wc-btn win-min" title="最小化"><i data-lucide="minus" class="ico-xs"></i></button>
@@ -42,6 +44,37 @@
         </div>
       </div>
     </header>
+
+    <div id="netDetailsPopover" class="net-details-popover hidden" role="dialog" aria-label="网络详情">
+      <div class="nd-head">
+        <svg class="net-bars net-good" id="ndSignalBars" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <rect x="1.5" y="10" width="2.5" height="4.5" rx="0.8"/>
+          <rect x="5.5" y="7" width="2.5" height="7.5" rx="0.8"/>
+          <rect x="9.5" y="4" width="2.5" height="10.5" rx="0.8"/>
+          <rect x="13.5" y="1.5" width="2.5" height="13" rx="0.8"/>
+        </svg>
+        <strong>网络延时: <span id="ndRtt">- ms</span></strong>
+      </div>
+      <div class="nd-group">
+        <div class="nd-row"><span>帧延时:</span><strong id="ndFrameDelay">- ms</strong></div>
+        <div class="nd-row"><span>帧率:</span><strong id="ndFps">-</strong></div>
+        <div class="nd-row"><span>带宽占用:</span><strong id="ndBandwidth">-</strong></div>
+        <div class="nd-row"><span>丢包率:</span><strong id="ndLoss">0.0%</strong></div>
+      </div>
+      <div class="nd-sep"></div>
+      <div class="nd-group">
+        <div class="nd-row"><span>被控端 IP:</span><strong id="ndHostIp">-</strong></div>
+        <div class="nd-row"><span>控制端 IP:</span><strong id="ndViewerIp">-</strong></div>
+        <div class="nd-row"><span>客户端版本:</span><strong id="ndClientVer">-</strong></div>
+        <div class="nd-row"><span>客户端系统:</span><strong id="ndClientOs">-</strong></div>
+      </div>
+      <div class="nd-sep"></div>
+      <div class="nd-group">
+        <div class="nd-row"><span>编解码器:</span><strong id="ndCodec">-</strong></div>
+        <div class="nd-row"><span>编码模式:</span><strong id="ndEncodeMode">H264</strong></div>
+        <div class="nd-row"><span>采集方式:</span><strong id="ndCaptureMode">-</strong></div>
+      </div>
+    </div>
 
     <div id="sessionToolbarDrawer" class="session-toolbar-drawer">
       <label class="dock-toggle" title="远程键鼠控制">
@@ -67,17 +100,17 @@
         <i data-lucide="volume-2" class="ico-xs"></i>
         <span>声音</span>
       </label>
-      <button id="tbSyncClipboard" class="dock-btn" title="同步剪贴板文本"><i data-lucide="clipboard" class="ico-xs"></i> 剪贴板</button>
-      <button id="tbPasteFile" class="dock-btn" title="将本机已复制(Ctrl+C)的文件直接粘贴发送到对方"><i data-lucide="clipboard-paste" class="ico-xs"></i> 粘贴传文件</button>
       <button id="tbFileTransfer" class="dock-btn" title="选择文件发送"><i data-lucide="folder" class="ico-xs"></i> 文件</button>
+      <button id="btnSplitScreen" class="dock-btn hidden" title="同屏分栏同时浏览控制所有扩展屏"><i data-lucide="columns-2" class="ico-xs"></i> 分屏</button>
       <button id="tbScreenshot" class="dock-btn" title="截取当前画面"><i data-lucide="camera" class="ico-xs"></i> 截图</button>
       <button id="tbPrivacyScreen" class="dock-btn" title="开启/关闭被控端隐私屏保护"><i data-lucide="eye" class="ico-xs"></i> 隐私屏: 关</button>
       <button id="tbFullscreen" class="dock-btn" title="全屏"><i data-lucide="maximize-2" class="ico-xs"></i> 全屏</button>
-      <select id="tbQualitySelect" class="dock-select" title="画质参考">
-        <option value="native-ultra">画质: 超清画质</option>
-        <option value="balanced-60">画质: 高清</option>
+      <select id="tbQualitySelect" class="dock-select" title="画质档位">
+        <option value="native-ultra">画质: 原画</option>
+        <option value="balanced-60">画质: 超清</option>
+        <option value="crisp-30">画质: 高清</option>
         <option value="smooth-low">画质: 流畅</option>
-        <option value="auto">画质: 自动</option>
+        <option value="auto">画质: 自适应</option>
       </select>
       <button id="tbDisconnect" class="dock-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 结束会话</button>
     </div>
@@ -91,6 +124,7 @@
         <span>等待远端首帧渲染中</span>
       </div>
       <video id="remoteVideo" autoplay playsinline muted tabindex="0"></video>
+      <canvas id="nativeCanvas" class="hidden" tabindex="0"></canvas>
       <div id="splitStage" class="split-stage hidden"></div>
     </div>
 

@@ -3,7 +3,13 @@ import type { AppSettings, DisplaySourceInfo, RemoteInputEvent, SavedDevice } fr
 
 contextBridge.exposeInMainWorld('remoteApi', {
   platform: process.platform,
-  getPlatformInfo: (): Promise<{ platform: string; screenPermission: string }> =>
+  getPlatformInfo: (): Promise<{
+    platform: string;
+    screenPermission: string;
+    deviceModel?: string;
+    appVersion?: string;
+    osVersion?: string;
+  }> =>
     ipcRenderer.invoke('get-platform-info'),
   getDisplays: (): Promise<DisplaySourceInfo[]> =>
     ipcRenderer.invoke('get-displays'),
@@ -72,13 +78,31 @@ contextBridge.exposeInMainWorld('remoteApi', {
     hostId: string;
     hostName: string;
     hostPlatform: string;
+    hostVersion?: string;
+    hostOs?: string;
+    viewerVersion?: string;
+    viewerOs?: string;
+    privacyScreenEnabled?: boolean;
+    displays?: Array<{ id: string; displayId?: string; name: string; res: string }>;
+    activeDisplayId?: string;
     deviceId: string;
     quality: string;
     viewOnly: boolean;
+    nativeWsPort?: number;
     turnServer?: { urls: string; username?: string; credential?: string };
   }): Promise<void> => ipcRenderer.invoke('open-session-window', info),
   focusMainWindow: (): void => ipcRenderer.send('focus-main-window'),
   closeSessionWindow: (): void => ipcRenderer.send('close-session-window'),
+  openDetachedDisplayWindow: (opts: {
+    displayId: string;
+    displayIndex: number;
+    name: string;
+    res: string;
+    hostName: string;
+    wsPort: number;
+    screenX: number;
+    screenY: number;
+  }): Promise<boolean> => ipcRenderer.invoke('open-detached-display-window', opts),
   sendToSessionWindow: (msg: unknown): void => ipcRenderer.send('session-signal-to-viewer', msg),
   onSessionSignal: (cb: (msg: unknown) => void): void => {
     ipcRenderer.on('session-signal', (_ev, data) => cb(data));
@@ -91,6 +115,8 @@ contextBridge.exposeInMainWorld('remoteApi', {
   onSessionEndedNotify: (cb: (record: unknown) => void): void => {
     ipcRenderer.on('session-ended-notify', (_ev, data) => cb(data));
   },
+  readClipboardFileMeta: (): Promise<Array<{ name: string; size: number; path: string }>> =>
+    ipcRenderer.invoke('read-clipboard-file-meta'),
   readClipboardFiles: (): Promise<Array<{ name: string; size: number; bytes: Uint8Array }>> =>
     ipcRenderer.invoke('read-clipboard-files'),
   savePasteTempFile: (fileName: string, bytes: Uint8Array): Promise<string> =>
@@ -102,6 +128,24 @@ contextBridge.exposeInMainWorld('remoteApi', {
   stopNativeCapture: (): Promise<void> => ipcRenderer.invoke('stop-native-capture'),
   onHostCursorShape: (cb: (shape: string) => void): void => {
     ipcRenderer.on('host-cursor-shape', (_ev, shape) => cb(shape));
+  },
+  startNativeCore: (opts: {
+    mode: 'host' | 'viewer';
+    sessionId: string;
+    secret: string;
+    relayWsUrl: string;
+    udpRelay?: string;
+    stunAddr?: string;
+    displayIndex?: number;
+    displayIds?: string[];
+    maxFps?: number;
+    bitrateKbps?: number;
+  }): Promise<{ ok: boolean; localWsPort?: number; error?: string }> =>
+    ipcRenderer.invoke('start-native-core', opts),
+  sendNativeCoreCmd: (cmd: unknown): void => ipcRenderer.send('send-native-core-cmd', cmd),
+  stopNativeCore: (): Promise<void> => ipcRenderer.invoke('stop-native-core'),
+  onNativeCoreEndpoints: (cb: (endpoints: string[]) => void): void => {
+    ipcRenderer.on('native-core-endpoints', (_ev, endpoints) => cb(endpoints));
   },
   showPrivacyScreen: (opts: { style?: string; customText?: string; customImage?: string }): Promise<void> =>
     ipcRenderer.invoke('show-privacy-screen', opts),

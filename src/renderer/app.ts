@@ -19,7 +19,13 @@ interface DirEntry {
 
 interface RemoteApi {
   platform: string;
-  getPlatformInfo: () => Promise<{ platform: string; screenPermission: string; deviceModel?: string }>;
+  getPlatformInfo: () => Promise<{
+    platform: string;
+    screenPermission: string;
+    deviceModel?: string;
+    appVersion?: string;
+    osVersion?: string;
+  }>;
   getDisplays: () => Promise<DisplaySourceInfo[]>;
   getSettings: () => Promise<AppSettings>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;
@@ -61,25 +67,59 @@ interface RemoteApi {
     hostId: string;
     hostName: string;
     hostPlatform: string;
+    hostVersion?: string;
+    hostOs?: string;
+    viewerVersion?: string;
+    viewerOs?: string;
+    privacyScreenEnabled?: boolean;
+    displays?: Array<{ id: string; displayId?: string; name: string; res: string }>;
+    activeDisplayId?: string;
     deviceId: string;
     quality: string;
     viewOnly: boolean;
+    nativeWsPort?: number;
     turnServer?: { urls: string; username?: string; credential?: string };
   }) => Promise<void>;
   focusMainWindow: () => void;
   closeSessionWindow: () => void;
+  openDetachedDisplayWindow: (opts: {
+    displayId: string;
+    displayIndex: number;
+    name: string;
+    res: string;
+    hostName: string;
+    wsPort: number;
+    screenX: number;
+    screenY: number;
+  }) => Promise<boolean>;
   sendToSessionWindow: (msg: unknown) => void;
   onSessionSignal: (cb: (msg: any) => void) => void;
   sendFromSessionWindow: (msg: unknown) => void;
   onSessionSignalOut: (cb: (msg: SignalingMessage) => void) => void;
   notifySessionEnded: (record: any) => void;
   onSessionEndedNotify: (cb: (record: any) => void) => void;
+  readClipboardFileMeta: () => Promise<Array<{ name: string; size: number; path: string }>>;
   readClipboardFiles: () => Promise<Array<{ name: string; size: number; bytes: Uint8Array }>>;
   savePasteTempFile: (fileName: string, bytes: Uint8Array) => Promise<string>;
   writeClipboardFiles: (filePaths: string[]) => Promise<boolean>;
   startNativeCapture: (opts: { displayId: string; maxFrameRate: number }) => Promise<{ ok: boolean; port?: number; width?: number; height?: number }>;
   stopNativeCapture: () => Promise<void>;
   onHostCursorShape: (cb: (shape: string) => void) => void;
+  startNativeCore: (opts: {
+    mode: 'host' | 'viewer';
+    sessionId: string;
+    secret: string;
+    relayWsUrl: string;
+    udpRelay?: string;
+    stunAddr?: string;
+    displayIndex?: number;
+    displayIds?: string[];
+    maxFps?: number;
+    bitrateKbps?: number;
+  }) => Promise<{ ok: boolean; localWsPort?: number; error?: string }>;
+  sendNativeCoreCmd: (cmd: unknown) => void;
+  stopNativeCore: () => Promise<void>;
+  onNativeCoreEndpoints: (cb: (endpoints: string[]) => void) => void;
   showPrivacyScreen: (opts: { style?: string; customText?: string; customImage?: string }) => Promise<void>;
   hidePrivacyScreen: () => Promise<void>;
   pickPrivacyImage: () => Promise<string | null>;
@@ -95,11 +135,11 @@ const PRESETS: Record<
   QualityPresetId,
   { maxBitrateKbps: number; maxFramerate: number; preferredCodec: 'VP9' | 'H264'; scaleDown: number; degradation: RTCDegradationPreference }
 > = {
-  'native-ultra': { maxBitrateKbps: 150000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-framerate' },
-  'balanced-60': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
-  'crisp-30': { maxBitrateKbps: 40000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
-  'smooth-low': { maxBitrateKbps: 12000, maxFramerate: 30, preferredCodec: 'H264', scaleDown: 1.5, degradation: 'maintain-framerate' },
-  auto: { maxBitrateKbps: 60000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'balanced' },
+  'native-ultra': { maxBitrateKbps: 20000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
+  'balanced-60': { maxBitrateKbps: 10000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-framerate' },
+  'crisp-30': { maxBitrateKbps: 6500, maxFramerate: 50, preferredCodec: 'H264', scaleDown: 1.18, degradation: 'maintain-framerate' },
+  'smooth-low': { maxBitrateKbps: 2500, maxFramerate: 30, preferredCodec: 'H264', scaleDown: 1.54, degradation: 'maintain-framerate' },
+  auto: { maxBitrateKbps: 10000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'balanced' },
 };
 
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
@@ -120,6 +160,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
+let localAppVersion = '0.4.47';
+let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
 let ws: WebSocket | null = null;
@@ -206,8 +248,20 @@ function showToast(message: string, type: 'info' | 'success' | 'error' = 'info')
   const container = $('toastContainer');
   const el = document.createElement('div');
   el.className = `toast-item ${type}`;
-  el.textContent = message;
+  const iconSvg =
+    type === 'success'
+      ? '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
+      : type === 'error'
+        ? '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="5" x2="11" y2="11"/><line x1="11" y1="5" x2="5" y2="11"/></svg>'
+        : '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="3"/></svg>';
+  const ico = document.createElement('span');
+  ico.className = 'toast-ico';
+  ico.innerHTML = iconSvg;
+  const txt = document.createElement('span');
+  txt.textContent = message;
+  el.append(ico, txt);
   container.appendChild(el);
+  setTimeout(() => el.classList.add('toast-leave'), 2350);
   setTimeout(() => el.remove(), 2600);
 }
 
@@ -535,7 +589,7 @@ async function quickConnectBoundDevice(targetId: string, targetName: string): Pr
   });
 }
 
-const THEME_PALETTES: Record<ThemeColorId, { color: string; hover: string; soft: string; shadow: string }> = {
+const THEME_PALETTES: Record<string, { color: string; hover: string; soft: string; shadow: string }> = {
   blue: { color: '#007aff', hover: '#0066d6', soft: 'rgba(0, 122, 255, 0.12)', shadow: '0 2px 8px rgba(0, 122, 255, 0.28)' },
   purple: { color: '#5856d6', hover: '#4745b8', soft: 'rgba(88, 86, 214, 0.12)', shadow: '0 2px 8px rgba(88, 86, 214, 0.28)' },
   green: { color: '#10b981', hover: '#059669', soft: 'rgba(16, 185, 129, 0.13)', shadow: '0 2px 8px rgba(16, 185, 129, 0.28)' },
@@ -543,8 +597,28 @@ const THEME_PALETTES: Record<ThemeColorId, { color: string; hover: string; soft:
   pink: { color: '#ec4899', hover: '#db2777', soft: 'rgba(236, 72, 153, 0.13)', shadow: '0 2px 8px rgba(236, 72, 153, 0.28)' },
 };
 
+function deriveHexPalette(hex: string): { color: string; hover: string; soft: string; shadow: string } | null {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  const dr = Math.max(0, Math.round(r * 0.86));
+  const dg = Math.max(0, Math.round(g * 0.86));
+  const db = Math.max(0, Math.round(b * 0.86));
+  const hover = `#${((1 << 24) + (dr << 16) + (dg << 8) + db).toString(16).slice(1)}`;
+  return {
+    color: hex.trim(),
+    hover,
+    soft: `rgba(${r}, ${g}, ${b}, 0.13)`,
+    shadow: `0 2px 8px rgba(${r}, ${g}, ${b}, 0.28)`,
+  };
+}
+
 function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): void {
-  const p = THEME_PALETTES[color] || THEME_PALETTES.blue;
+  const custom = typeof color === 'string' && color.startsWith('#') ? deriveHexPalette(color) : null;
+  const p = custom || THEME_PALETTES[color] || THEME_PALETTES.blue;
   const root = document.documentElement;
   root.style.setProperty('--blue', p.color);
   root.style.setProperty('--blue-hover', p.hover);
@@ -552,13 +626,41 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
   root.style.setProperty('--shadow-btn-primary', `${p.shadow}, inset 0 1px 0 rgba(255, 255, 255, 0.28)`);
   document.body.setAttribute('data-theme-mode', mode);
   for (const dot of Array.from(document.querySelectorAll('.theme-dot'))) {
-    dot.classList.toggle('active', dot.getAttribute('data-theme-color') === color);
+    if (dot.id === 'themeCustomDot') {
+      dot.classList.toggle('active', Boolean(custom));
+    } else {
+      dot.classList.toggle('active', !custom && dot.getAttribute('data-theme-color') === color);
+    }
   }
+  const picker = document.getElementById('themeCustomPicker') as HTMLInputElement | null;
+  if (picker && custom) picker.value = custom.color;
   const modeSel = document.getElementById('themeModeSelect') as HTMLSelectElement | null;
   if (modeSel) modeSel.value = mode;
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.47', date: '12-24', notes: '浏览器式多屏标签拖拽拆窗 + 双路原生硬件流：1) 顶栏支持像浏览器标签页一样直接将屏幕标签拖出主窗口外，实时拆分为独立原生 Electron 窗口；2) Rust 原生核心新增 VideoChunkEx/ExtraDisplayReq 多路并发硬件编码通道，拖出的副屏窗口同样走 60–144fps 原生 P2P 通道，零黑边、无双重鼠标，关闭副窗自动合回主窗标签栏。' },
+  { version: 'v0.4.46', date: '12-24', notes: '精简多屏交互：移除独立多窗口控制功能，保留顶栏多屏标签秒切与工具栏分屏浏览。' },
+  { version: 'v0.4.45', date: '12-24', notes: '纯净扩展屏窗口体验：1) 去除独立窗口顶部冗余栏，直接全屏铺满展示扩展屏画面；2) 使用 object-fit: fill 并匹配 16:9 初始比例，彻底消除左右/上下黑边；3) 独立窗口与分屏隐藏本地叠加鼠标，消除双重鼠标。' },
+  { version: 'v0.4.44', date: '12-24', notes: '独立窗口键鼠操作与主窗完全对齐：1) 恢复独立窗口与主窗一致的实时系统鼠标指针形态显示；2) 独立窗口完整复用主窗的键盘、Ctrl+V 剪贴板文件/文本同步、获焦同步及失焦自动释放修饰键逻辑。' },
+  { version: 'v0.4.43', date: '12-24', notes: '多屏即开即用升级：1) 多屏设备连接成功后在后台自动预热扩展屏流，点击“多窗口”或“分屏”直接弹出实时画面，告别黑屏与等待连接；2) 独立窗口跨窗口视频流使用独立 MediaStream 包装并监听 unmute 自动续播，彻底消除黑屏；3) 去除独立窗口“正在连接画面...”等冗余连接提示。' },
+  { version: 'v0.4.42', date: '12-24', notes: '工具栏精简与多窗口流畅度优化：1) 工具栏移除“剪贴板”和“粘贴传文件”按钮；2) 独立窗口与分屏复用主屏直连键鼠通道并优化扩展屏帧率优先编码策略，消除高延迟与卡顿；3) 去除“独立窗口控制”字样。' },
+  { version: 'v0.4.41', date: '12-24', notes: '多屏控制与界面细节升级：1) 独立多窗口升级为与主控窗一致的浅色现代顶栏与控制栏，支持同步键鼠开关、全屏与多屏精准独立控制；2) 修复分屏与独立窗口的双重鼠标残影；3) 顶栏移除“工作台”按钮，将“分屏”与“多窗口”收纳进工具栏。' },
+  { version: 'v0.4.40', date: '12-24', notes: '大幅优化多屏多标签页、分屏与独立多窗口体验：1) 顶栏屏幕标签改用高对比度清晰配色并支持 Ctrl+Alt+←/→ 快捷键秒切屏幕；2) 为扩展屏流设置 12Mbps / 60fps 满分辨率编码参数，解决分屏模糊与 3fps 卡顿；3) 分屏与独立窗口加入加载提示并消除白底顶栏对比度问题。' },
+  { version: 'v0.4.39', date: '12-24', notes: '彻底修复多屏分屏、独立多窗口及切回单屏的显示与控制 bug：分屏时正确隐藏原生画布避免分屏栏被挤出画面、切回单屏自动恢复原生画布；原生内核模式下支持按需下发全屏流与 display-streams 映射解决独立窗口黑屏，并支持分屏/独立窗口直接走高速通道控制对应显示器。' },
+  { version: 'v0.4.38', date: '12-24', notes: '修复被控端多显示器扩展屏未识别问题：改用系统 screen.getAllDisplays() 全量枚举显示器，并在建立连接握手阶段即同步全部显示器列表至控制端顶栏，连接成功瞬间即可直接切换屏幕与分屏浏览。' },
+  { version: 'v0.4.37', date: '12-24', notes: '解除 1080P 与 120Hz 限制，全面支持最高 4K（3840px）与 144Hz 原画极速高帧传输；上调高清（85% / 50fps / 6.5Mbps）与流畅（65% / 30fps / 2.5Mbps）画质表现，并在切换画质时立即触发可靠 IDR 关键帧，实现毫秒级瞬时生效。' },
+  { version: 'v0.4.36', date: '12-24', notes: '画质档位与策略全面对齐网易 UU 远程（原画 1:1 60fps 20Mbps / 超清 100% 60fps 10Mbps / 高清 75% 45fps 4.5Mbps / 流畅 50% 25fps 1.2Mbps / 自适应按 RTT 与丢包率实时升降档）；精简网络详情浮窗，移除“连接通道”和“信令节点”显示。' },
+  { version: 'v0.4.35', date: '12-24', notes: '统一发起连接页与主界面顶栏网络胶囊样式并支持点击查看网络详情浮窗；回调超清码率至 12Mbps（避免高码率突发拥塞中继/弱网通道引起控制卡顿），并跳过同参数下的冗余编码器重建。' },
+  { version: 'v0.4.34', date: '12-24', notes: '全面优化界面细节与画质控制：1) 修复已绑定账号设备在“最近连接”中误显示“账号已绑定”（改为“暂未连接”）；2) 升级毛玻璃质感系统提示气泡（含状态图标与防遮挡边距）；3) 连接后自动同步被控端已开启的隐私屏保护状态；4) 重构原生内核画质档位（超清 1:1 60fps 25Mbps / 高清 75% 45fps 6Mbps / 流畅 50% 25fps 1.5Mbps / 自动 85% 45fps），切换画质立竿见影；5) 主题强调色新增自定义色盘；6) 客户端顶栏网络状态改为与控制界面一致的信号格胶囊样式。' },
+  { version: 'v0.4.33', date: '12-24', notes: '全面上线向日葵同款「虚拟剪贴板延迟渲染」架构（OleSetClipboard + FileGroupDescriptorW + FileContents IStream）：本地复制文件后 50ms 内仅传轻量元数据，远端右键菜单立即出现「粘贴」且不再提前卡死；仅在点击粘贴/Ctrl+V 时由原生加密通道按需高速拉取文件流，支持大文件及多文件直接粘贴并显示系统原生复制进度。' },
+  { version: 'v0.4.32', date: '12-24', notes: '彻底修复较大剪贴板文件（如 .doc/.docx）同步卡在“正在同步剪贴板文件”的问题：修复 WebRTC 发送通道水线等待仅 25ms 即返回导致缓冲区溢出静默中断的 bug、剪贴板文件改用单有序通道消除跨流竞争与版本兼容问题。' },
+  { version: 'v0.4.31', date: '12-24', notes: '修复本地复制文件后远端未出现右键“粘贴”的问题：修复多通道并行文件分片可能早于 file-start 到达导致的剪贴板文件丢失、新增会话后台剪贴板主动监听（本地刚点击复制即提前预传至远端）、补全原生画布悬停/右键及文件通道就绪触发，并支持多文件批量剪贴板写入。' },
+  { version: 'v0.4.30', date: '12-24', notes: '重构剪贴板与粘贴同步引擎（改用原生 Win32 CF_HDROP/Unicode 剪贴板读写与 P2P/中继同通道保序传输，剪贴板文件启用 4 通道并行并消除重复上传与 PowerShell 启动卡顿，实现毫秒级文本/文件粘贴同步）；精简顶部信号胶囊显示，去除“中继”后缀文字。' },
+  { version: 'v0.4.29', date: '12-23', notes: '新增顶部信号图标点击弹出「网络详情」面板（实时网络延时、帧延时、帧率、带宽、丢包率、加密通道、双端 IP、客户端版本/系统及编解码采集方式）；彻底修复单向 NAT 下 P2P 误判定导致的控制失灵与会话时长跳变 bug。' },
+  { version: 'v0.4.28', date: '12-23', notes: '彻底修复 P2P 场景 0fps 假死与无法响应：移除 Windows 低精度微秒休眠对大关键帧的 187ms 阻塞、静态桌面收到 KeyframeReq 时立即重发最近帧唤醒编码器、P2P 大关键帧超时自动切入 TCP_NODELAY 可靠恢复通道，以及切窗自动释放修饰键。' },
+  { version: 'v0.4.27', date: '12-23', notes: '修复高速滚动/大帧场景下的花屏与卡顿：升级双线程采集编码流水线、多线程并行像素转码与 OpenH264 多切片实时编码、4MB UDP 收发缓冲 + XOR FEC 零延迟丢包恢复、6ms 主动 NACK 与断链自动 IDR 重置。' },
+  { version: 'v0.4.26', date: '12-23', notes: '全面上线自研 Rust 原生低延迟内核：DXGI 硬件级桌面上屏、OpenH264 实时编码、STUN UDP P2P 打洞 + TCP_NODELAY 中继与丢包 NACK 重传、WebCodecs 零抖动硬件解码及原生 SendInput 毫秒级键鼠控制。' },
   { version: 'v0.4.25', date: '12-23', notes: '多屏标签页/分屏/多窗口集成至会话顶栏、macOS 全面适配原生红绿灯与安全边距、服务端持久化 TOKEN_SECRET 实现更新免重新登录、修复建立桌面阶段闪退及被控端鼠标可见与控制恢复。' },
   { version: 'v0.4.24', date: '12-23', notes: '新增 macOS DMG 原生自更新流程（彻底解决 ShipIt 签名校验失败）、修复 Mac 连接 Windows 闪退与剪贴板路径容错、修复同账号已绑定设备免密直连、放行扩展屏独立多窗口权限。' },
   { version: 'v0.4.23', date: '12-23', notes: '切换为原生鼠标控制模式（被控端可见鼠标，彻底消除 Excel 等应用双光标）、多屏混合 DPI 物理坐标精准映射、支持扩展屏多标签页切换/分屏浏览/独立多窗口控制、超清画质改用硬件低延迟 H264 与 120Hz 鼠标采样。' },
@@ -608,7 +710,7 @@ function renderDeviceCards(): void {
       name: savedObj?.alias || st?.name || b.deviceName || formatId(b.deviceId),
       subtitle: `${modelStr} · 我的账号设备`,
       online: Boolean(b.online || st?.online),
-      lastText: savedObj?.lastConnectedAt ? new Date(savedObj.lastConnectedAt).toLocaleDateString() : '账号已绑定',
+      lastText: savedObj?.lastConnectedAt ? new Date(savedObj.lastConnectedAt).toLocaleDateString() : '暂未连接',
       platform: b.platform,
     });
   }
@@ -625,7 +727,7 @@ function renderDeviceCards(): void {
       name: d.alias || st?.name || formatId(d.deviceId),
       subtitle: `${modelStr} · 远程设备`,
       online: Boolean(st?.online),
-      lastText: d.lastConnectedAt ? new Date(d.lastConnectedAt).toLocaleDateString() : '最近保存',
+      lastText: d.lastConnectedAt ? new Date(d.lastConnectedAt).toLocaleDateString() : '暂未连接',
       platform: d.platform,
     });
   }
@@ -891,34 +993,53 @@ function renderCoRecentChips(): void {
 let latencyTimer: number | null = null;
 let lastLatencyMs: number | null = null;
 
+function updateClientNetPopover(online: boolean, label: string, ms: number | null, pillTone: string): void {
+  const bars = document.getElementById('cndBars');
+  if (bars) bars.setAttribute('class', `net-bars ${pillTone}`);
+  const rttEl = document.getElementById('cndRttVal');
+  if (rttEl) rttEl.textContent = online && ms !== null ? `${ms} ms` : '-';
+  const stateEl = document.getElementById('cndState');
+  if (stateEl) stateEl.textContent = online ? label : '信令未连接';
+  const devEl = document.getElementById('cndDeviceId');
+  if (devEl) devEl.textContent = settings?.deviceId ? formatId(settings.deviceId) : '-';
+  const verEl = document.getElementById('cndVersion');
+  if (verEl) verEl.textContent = `${platform === 'darwin' ? 'macOS' : 'Windows'} v${localAppVersion}`;
+  const osEl = document.getElementById('cndOs');
+  if (osEl) osEl.textContent = localOsVersion || (platform === 'darwin' ? 'macOS' : 'Windows');
+}
+
 function updateNetworkBadges(online: boolean, text: string, rttMs?: number): void {
   const topPill = $('topNetStatus');
+  const topRttVal = document.getElementById('topNetRttVal');
   const coPill = $('coNetStatus');
+  const coRttVal = document.getElementById('coNetRttVal');
 
   if (!online) {
-    topPill.className = 'net-pill offline';
-    topPill.innerHTML = `<i class="dot"></i>${text}`;
-    coPill.className = 'net-pill offline';
-    coPill.innerHTML = `<i class="dot"></i>${text}`;
+    topPill.className = 'net-pill-btn net-poor';
+    if (topRttVal) topRttVal.textContent = text || '未连接';
+    coPill.className = 'net-pill-btn net-poor';
+    if (coRttVal) coRttVal.textContent = text || '未连接';
+    updateClientNetPopover(false, text || '未连接', null, 'net-poor');
     return;
   }
 
   const ms = rttMs ?? lastLatencyMs;
-  const msSuffix = ms !== null ? ` · ${ms} ms` : '';
-  let cls = 'online';
+  let pillTone = 'net-good';
   let label = '网络良好';
   if (ms !== null && ms > 200) {
-    cls = 'bad';
+    pillTone = 'net-poor';
     label = '延迟较高';
   } else if (ms !== null && ms > 80) {
-    cls = 'warn';
+    pillTone = 'net-warn';
     label = '网络波动';
   }
 
-  topPill.className = `net-pill ${cls}`;
-  topPill.innerHTML = `<i class="dot"></i>${label}${msSuffix}`;
-  coPill.className = `net-pill ${cls}`;
-  coPill.innerHTML = `<i class="dot"></i>${label}${msSuffix}`;
+  const displayText = ms !== null ? `${ms} ms` : '在线';
+  topPill.className = `net-pill-btn ${pillTone}`;
+  if (topRttVal) topRttVal.textContent = displayText;
+  coPill.className = `net-pill-btn ${pillTone}`;
+  if (coRttVal) coRttVal.textContent = displayText;
+  updateClientNetPopover(true, label, ms, pillTone);
 }
 
 async function measureSignalingLatency(): Promise<void> {
@@ -1067,19 +1188,64 @@ function connectSignaling(): void {
       });
       renderDeviceCards();
       if (!connectFilesOnlyMode) {
+        let nativeWsPort: number | undefined;
+        if (msg.nativeCore) {
+          try {
+            nativeCorePeerId = msg.fromDeviceId;
+            const nRes = await window.remoteApi.startNativeCore({
+              mode: 'viewer',
+              sessionId: msg.nativeCore.sessionId,
+              secret: msg.nativeCore.secret,
+              relayWsUrl: msg.nativeCore.relayWsUrl,
+              udpRelay: msg.nativeCore.udpRelay,
+              stunAddr: msg.nativeCore.stunAddr,
+              displayIndex: msg.nativeCore.displayIndex ?? 0,
+            });
+            if (nRes.ok && nRes.localWsPort) {
+              nativeCoreRole = 'viewer';
+              nativeWsPort = nRes.localWsPort;
+              if (pendingRemoteNativeEndpoints.length > 0) {
+                window.remoteApi.sendNativeCoreCmd({ type: 'peer-endpoints', endpoints: pendingRemoteNativeEndpoints });
+              }
+            } else {
+              nativeCorePeerId = null;
+            }
+          } catch {
+            nativeCorePeerId = null;
+          }
+        }
         await window.remoteApi.openSessionWindow({
           hostId: msg.fromDeviceId,
           hostName: msg.hostName,
           hostPlatform: msg.hostPlatform,
+          hostVersion: msg.hostVersion,
+          hostOs: msg.hostOs,
+          viewerVersion: localAppVersion,
+          viewerOs: localOsVersion,
+          privacyScreenEnabled: Boolean(msg.privacyScreenEnabled),
+          displays: msg.displays,
+          activeDisplayId: msg.activeDisplayId,
           deviceId: settings.deviceId,
           quality: pendingConnectQuality,
           viewOnly: connectViewOnlyMode,
+          nativeWsPort,
           turnServer: settings.turnServer,
         });
         activeHostId = msg.fromDeviceId;
         closeConnectOverlay();
         $('viewerBannerText').textContent = `正在独立窗口控制 ${msg.hostName} (${formatId(msg.fromDeviceId)})`;
         $('viewerActiveBanner').classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (msg.type === 'native-signal') {
+      const payload = msg.payload as { kind?: string; endpoints?: string[] } | undefined;
+      if (payload?.kind === 'endpoints' && Array.isArray(payload.endpoints)) {
+        pendingRemoteNativeEndpoints = Array.from(new Set([...pendingRemoteNativeEndpoints, ...payload.endpoints]));
+        if (nativeCoreRole) {
+          window.remoteApi.sendNativeCoreCmd({ type: 'peer-endpoints', endpoints: pendingRemoteNativeEndpoints });
+        }
       }
       return;
     }
@@ -1139,6 +1305,10 @@ function connectSignaling(): void {
   };
 }
 
+let nativeCoreRole: 'host' | 'viewer' | null = null;
+let nativeCorePeerId: string | null = null;
+let pendingRemoteNativeEndpoints: string[] = [];
+
 function querySavedDevicesStatus(): void {
   const ids = Array.from(
     new Set([
@@ -1157,13 +1327,13 @@ function optimizeOpusSdp(sdp: string): string {
     }
     return match;
   });
-  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/, '$1b=AS:150000\r\n');
+  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/, '$1b=AS:60000\r\n');
   const videoPts: string[] = [];
   out.replace(/a=rtpmap:(\d+) (?:VP9|VP8|H264|AV1)\/90000\r\n/g, (_m, pt) => {
     videoPts.push(pt);
     return _m;
   });
-  const bitrateFmtp = 'x-google-min-bitrate=6000;x-google-start-bitrate=25000;x-google-max-bitrate=150000';
+  const bitrateFmtp = 'x-google-min-bitrate=2000;x-google-start-bitrate=8000;x-google-max-bitrate=60000';
   for (const pt of videoPts) {
     const fmtpRe = new RegExp(`(a=fmtp:${pt} )([^\\r\\n]+)(\\r\\n)`);
     if (fmtpRe.test(out)) {
@@ -1188,7 +1358,14 @@ function preferCodec(pc: RTCPeerConnection, codec: 'VP9' | 'H264'): void {
     !recvKeys || recvKeys.has(`${c.mimeType.toLowerCase()}|${c.sdpFmtpLine || ''}`);
 
   const av1 = codec === 'VP9' ? senderCaps.codecs.filter((c) => c.mimeType.toLowerCase().includes('av1')) : [];
-  const preferred = senderCaps.codecs.filter((c) => c.mimeType.toLowerCase().includes(codec.toLowerCase()));
+  const preferredAll = senderCaps.codecs.filter((c) => c.mimeType.toLowerCase().includes(codec.toLowerCase()));
+  const preferred =
+    codec === 'H264'
+      ? [
+          ...preferredAll.filter((c) => (c.sdpFmtpLine || '').toLowerCase().includes('profile-level-id=42e0')),
+          ...preferredAll.filter((c) => !(c.sdpFmtpLine || '').toLowerCase().includes('profile-level-id=42e0')),
+        ]
+      : preferredAll;
   const rest = senderCaps.codecs.filter(
     (c) => !c.mimeType.toLowerCase().includes(codec.toLowerCase()) && (codec !== 'VP9' || !c.mimeType.toLowerCase().includes('av1'))
   );
@@ -1288,6 +1465,7 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
     }
   }
 
+  displays = await window.remoteApi.getDisplays();
   const displayId = $<HTMLSelectElement>('hostDisplaySelect').value;
   const display = displays.find((d) => d.id === displayId) || displays[0];
   if (!display) {
@@ -1297,18 +1475,63 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
 
   const preset = PRESETS[settings.defaultQuality || 'native-ultra'];
   try {
-    hostStream = await captureDisplayStream(display, preset.maxFramerate);
-    activeHostDisplayId = display.id;
-  } catch (err) {
-    sendSignal({ type: 'connect-rejected', targetDeviceId: msg.fromDeviceId, reason: `采屏失败: ${(err as Error).message}` });
-    return;
-  }
+    let nativeCoreConfig: {
+      sessionId: string;
+      secret: string;
+      relayWsUrl: string;
+      udpRelay?: string;
+      stunAddr?: string;
+      displayIndex?: number;
+    } | undefined;
+    try {
+      const hostDisplays = await window.remoteApi.getDisplays();
+      const baseWs = (settings.signalingUrl || 'ws://121.41.198.211:9420').replace(/\/+$/, '');
+      const relayWsUrl = `${baseWs}/relay`;
+      let signalHost = '121.41.198.211';
+      try {
+        signalHost = new URL(baseWs).hostname || signalHost;
+      } catch {
+        // use default host
+      }
+      const udpRelay = `${signalHost}:9421`;
+      const stunAddr = `${signalHost}:3478`;
+      const sessionId = `${settings.deviceId}-${msg.fromDeviceId}-${Date.now()}`;
+      const secret = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Math.random().toString(36).slice(2)}-${Date.now()}`;
+      pendingRemoteNativeEndpoints = [];
+      nativeCorePeerId = msg.fromDeviceId;
+      const hostNativeRes = await window.remoteApi.startNativeCore({
+        mode: 'host',
+        sessionId,
+        secret,
+        relayWsUrl,
+        udpRelay,
+        stunAddr,
+        displayIndex: 0,
+        displayIds: hostDisplays.map((d) => d.displayId),
+        maxFps: 60,
+        bitrateKbps: 14000,
+      });
+      if (hostNativeRes.ok) {
+        nativeCoreRole = 'host';
+        nativeCoreConfig = { sessionId, secret, relayWsUrl, udpRelay, stunAddr, displayIndex: 0 };
+      } else {
+        nativeCorePeerId = null;
+      }
+    } catch {
+      nativeCorePeerId = null;
+    }
 
-  try {
-    const vTrack = hostStream.getVideoTracks()[0];
-    if (vTrack && 'contentHint' in vTrack) vTrack.contentHint = 'detail';
-    if (settings.allowRemoteInput) {
-      window.remoteApi.startInputController(display.displayId).catch(() => {});
+    hostStream = null;
+    if (!nativeCoreConfig) {
+      hostStream = await captureDisplayStream(display, preset.maxFramerate);
+      activeHostDisplayId = display.id;
+      const vTrack = hostStream.getVideoTracks()[0];
+      if (vTrack && 'contentHint' in vTrack) vTrack.contentHint = 'motion';
+      if (settings.allowRemoteInput) {
+        window.remoteApi.startInputController(display.displayId).catch(() => {});
+      }
     }
 
     activeViewerId = msg.fromDeviceId;
@@ -1333,7 +1556,78 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
       fromDeviceId: settings.deviceId,
       hostPlatform: platform,
       hostName: settings.deviceName,
+      hostVersion: localAppVersion,
+      hostOs: localOsVersion,
+      privacyScreenEnabled: Boolean(settings.enablePrivacyScreen),
+      displays: displays.map((d) => ({
+        id: d.id,
+        displayId: d.displayId,
+        name: d.name,
+        res: `${d.physicalWidth}×${d.physicalHeight}`,
+      })),
+      activeDisplayId: display?.id || '',
+      nativeCore: nativeCoreConfig,
     });
+
+    let extraStreamsPrewarmed = false;
+    const ensureExtraHostStreams = async (enabled: boolean) => {
+      if (!hostPc || !activeViewerId) return;
+      let changed = false;
+      if (enabled) {
+        for (const d of displays) {
+          if (hostStream && d.id === activeHostDisplayId) continue;
+          if (extraHostSenders.some((x) => x.displayId === d.id)) continue;
+          try {
+            const st = await captureDisplayStream(d, 60);
+            const tr = st.getVideoTracks()[0];
+            if (tr) {
+              if ('contentHint' in tr) tr.contentHint = 'motion';
+              const sender = hostPc.addTrack(tr, st);
+              try {
+                const params = sender.getParameters();
+                if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+                params.encodings[0].maxBitrate = 12_000_000;
+                params.encodings[0].maxFramerate = 60;
+                params.encodings[0].scaleResolutionDownBy = 1.0;
+                params.degradationPreference = 'maintain-framerate';
+                await sender.setParameters(params);
+              } catch {
+                /* ignore if unsupported */
+              }
+              extraHostSenders.push({ displayId: d.id, sender, stream: st });
+              changed = true;
+            }
+          } catch {
+            // ignore unreachable display
+          }
+        }
+      } else {
+        while (extraHostSenders.length > 0) {
+          const item = extraHostSenders.pop()!;
+          try { hostPc.removeTrack(item.sender); } catch { /* ignore */ }
+          for (const t of item.stream.getTracks()) t.stop();
+          changed = true;
+        }
+      }
+      if (!changed && enabled) return;
+      const toSysId = (srcId: string) => displays.find((x) => x.id === srcId)?.displayId || srcId;
+      const mapEntries = [
+        ...(hostStream ? [{ streamId: hostStream.id, displayId: toSysId(activeHostDisplayId || display.id) }] : []),
+        ...extraHostSenders.map((x) => ({ streamId: x.stream.id, displayId: toSysId(x.displayId) })),
+      ];
+      if (hostControlChannel && hostControlChannel.readyState === 'open') {
+        hostControlChannel.send(JSON.stringify({ type: 'display-streams', map: mapEntries }));
+      }
+      try {
+        preferCodec(hostPc, preset.preferredCodec);
+        const offer = await hostPc.createOffer();
+        const tunedOffer = optimizeOpusSdp(offer.sdp || '');
+        await hostPc.setLocalDescription({ type: 'offer', sdp: tunedOffer });
+        sendSignal({ type: 'offer', targetDeviceId: activeViewerId, fromDeviceId: settings.deviceId, sdp: tunedOffer });
+      } catch {
+        // ignore renegotiation error
+      }
+    };
 
     hostPc = new RTCPeerConnection({ iceServers: getIceServers(), iceCandidatePoolSize: 4 });
     pendingHostIce = [];
@@ -1390,7 +1684,7 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
           const nextStream = await captureDisplayStream(nextDisp, preset.maxFramerate);
           const nextTrack = nextStream.getVideoTracks()[0];
           if (nextTrack) {
-            if ('contentHint' in nextTrack) nextTrack.contentHint = 'detail';
+            if ('contentHint' in nextTrack) nextTrack.contentHint = 'motion';
             await hostVideoSender.replaceTrack(nextTrack);
             hostStream = nextStream;
             activeHostDisplayId = nextDisp.id;
@@ -1412,50 +1706,7 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
           return;
         }
         if (parsed.type === 'multi-stream-mode' && hostPc && activeViewerId) {
-          if (parsed.enabled) {
-            for (const d of displays) {
-              if (d.id === activeHostDisplayId) continue;
-              if (extraHostSenders.some((x) => x.displayId === d.id)) continue;
-              try {
-                const st = await captureDisplayStream(d, Math.min(preset.maxFramerate, 30));
-                const tr = st.getVideoTracks()[0];
-                if (tr) {
-                  if ('contentHint' in tr) tr.contentHint = 'detail';
-                  const sender = hostPc.addTrack(tr, st);
-                  extraHostSenders.push({ displayId: d.id, sender, stream: st });
-                }
-              } catch {
-                // ignore unreachable display
-              }
-            }
-          } else {
-            while (extraHostSenders.length > 0) {
-              const item = extraHostSenders.pop()!;
-              try { hostPc.removeTrack(item.sender); } catch { /* ignore */ }
-              for (const t of item.stream.getTracks()) t.stop();
-            }
-          }
-          if (hostStream) {
-            const toSysId = (srcId: string) => displays.find((x) => x.id === srcId)?.displayId || srcId;
-            ch.send(
-              JSON.stringify({
-                type: 'display-streams',
-                map: [
-                  { streamId: hostStream.id, displayId: toSysId(activeHostDisplayId || display.id) },
-                  ...extraHostSenders.map((x) => ({ streamId: x.stream.id, displayId: toSysId(x.displayId) })),
-                ],
-              })
-            );
-          }
-          try {
-            preferCodec(hostPc, preset.preferredCodec);
-            const offer = await hostPc.createOffer();
-            const tunedOffer = optimizeOpusSdp(offer.sdp || '');
-            await hostPc.setLocalDescription({ type: 'offer', sdp: tunedOffer });
-            sendSignal({ type: 'offer', targetDeviceId: activeViewerId, fromDeviceId: settings.deviceId, sdp: tunedOffer });
-          } catch {
-            // ignore renegotiation error
-          }
+          await ensureExtraHostStreams(Boolean(parsed.enabled));
           return;
         }
         if (parsed.type === 'privacy-screen-toggle') {
@@ -1514,9 +1765,17 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
       const st = hostPc.connectionState;
       if (st === 'connected') {
         pendingHostIce = [];
-  if (hostDisconnectTimer !== null) {
+        if (hostDisconnectTimer !== null) {
           clearTimeout(hostDisconnectTimer);
           hostDisconnectTimer = null;
+        }
+        if (!extraStreamsPrewarmed && displays.length > 1) {
+          extraStreamsPrewarmed = true;
+          window.setTimeout(() => {
+            if (hostPc && hostPc.connectionState === 'connected') {
+              void ensureExtraHostStreams(true);
+            }
+          }, 400);
         }
         return;
       }
@@ -1535,9 +1794,11 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
     };
 
     hostVideoSender = null;
-    for (const track of hostStream.getTracks()) {
-      const sender = hostPc.addTrack(track, hostStream);
-      if (track.kind === 'video') hostVideoSender = sender;
+    if (hostStream) {
+      for (const track of hostStream.getTracks()) {
+        const sender = hostPc.addTrack(track, hostStream);
+        if (track.kind === 'video') hostVideoSender = sender;
+      }
     }
 
     preferCodec(hostPc, preset.preferredCodec);
@@ -1572,6 +1833,12 @@ async function cleanupHostSession(): Promise<void> {
     hostDisconnectTimer = null;
   }
   hostSessionCreatedAt = 0;
+  if (nativeCoreRole === 'host') {
+    nativeCoreRole = null;
+    nativeCorePeerId = null;
+    pendingRemoteNativeEndpoints = [];
+    window.remoteApi.stopNativeCore().catch(() => {});
+  }
   if (nativeCaptureWs) {
     try { nativeCaptureWs.close(); } catch { /* ignore */ }
     nativeCaptureWs = null;
@@ -1775,6 +2042,12 @@ function startViewerStats(): void {
 
 function cleanupViewerSession(): void {
   pendingViewerIce = [];
+  if (nativeCoreRole === 'viewer') {
+    nativeCoreRole = null;
+    nativeCorePeerId = null;
+    pendingRemoteNativeEndpoints = [];
+    window.remoteApi.stopNativeCore().catch(() => {});
+  }
   if (viewerConnectTimer !== null) {
     clearTimeout(viewerConnectTimer);
     viewerConnectTimer = null;
@@ -2029,9 +2302,10 @@ function attachFileChannel(channel: RTCDataChannel, partnerName: string): void {
   channel.binaryType = 'arraybuffer';
   fileChannel = channel;
   activeHostName = partnerName || activeHostName;
-  let incomingMeta: { name: string; size: number; multi?: boolean; relativePath?: string; targetDir?: string; clipboardPaste?: boolean; clipboardPreload?: boolean } | null = null;
+  let incomingMeta: { name: string; size: number; multi?: boolean; relativePath?: string; targetDir?: string; clipboardPaste?: boolean; clipboardPreload?: boolean; clipboardBatchIdx?: number; clipboardBatchCount?: number } | null = null;
   let chunks: Uint8Array[] = [];
   let multiBuffer: Uint8Array | null = null;
+  let pendingMultiFrames: Uint8Array[] = [];
   let received = 0;
   let endRequested = false;
   let finalizing = false;
@@ -2039,6 +2313,7 @@ function attachFileChannel(channel: RTCDataChannel, partnerName: string): void {
   let lastDlRender = 0;
   let lastDlSpeedMs = 0;
   let lastDlSpeedBytes = 0;
+  let clipboardBatchPaths: string[] = [];
 
   const finalizeIncomingFile = async () => {
     if (!incomingMeta || finalizing) return;
@@ -2054,13 +2329,31 @@ function attachFileChannel(channel: RTCDataChannel, partnerName: string): void {
     }
     incomingMeta = null;
     multiBuffer = null;
+    pendingMultiFrames = [];
     chunks = [];
     endRequested = false;
     finalizing = false;
     if (meta.clipboardPaste || meta.clipboardPreload) {
-      const tempPath = await window.remoteApi.savePasteTempFile(meta.name, merged);
-      await window.remoteApi.writeClipboardFiles([tempPath]);
-      channel.send(JSON.stringify({ type: meta.clipboardPreload ? 'clipboard-file-ready' : 'paste-ready', name: meta.name }));
+      try {
+        const tempPath = await window.remoteApi.savePasteTempFile(meta.name, merged);
+        const batchIdx = Number(meta.clipboardBatchIdx ?? 0);
+        const batchCount = Number(meta.clipboardBatchCount ?? 1);
+        if (batchCount > 1) {
+          if (batchIdx === 0) clipboardBatchPaths = [];
+          clipboardBatchPaths.push(tempPath);
+          if (clipboardBatchPaths.length >= batchCount || batchIdx + 1 >= batchCount) {
+            const all = clipboardBatchPaths.splice(0);
+            await window.remoteApi.writeClipboardFiles(all);
+            channel.send(JSON.stringify({ type: meta.clipboardPreload ? 'clipboard-file-ready' : 'paste-ready', name: all.length > 1 ? `${meta.name} 等 ${all.length} 个文件` : meta.name }));
+          }
+        } else {
+          clipboardBatchPaths = [];
+          await window.remoteApi.writeClipboardFiles([tempPath]);
+          channel.send(JSON.stringify({ type: meta.clipboardPreload ? 'clipboard-file-ready' : 'paste-ready', name: meta.name }));
+        }
+      } catch (err) {
+        console.error('[clipboard-paste] host finalize error:', err);
+      }
     } else {
       const savedPath = await window.remoteApi.saveReceivedFile(meta.name, merged, meta.relativePath, meta.targetDir);
       channel.send(JSON.stringify({ type: 'file-saved', path: savedPath, name: meta.name }));
@@ -2098,7 +2391,7 @@ function attachFileChannel(channel: RTCDataChannel, partnerName: string): void {
     }
   };
 
-  onMultiDataChunk = (frame: Uint8Array) => {
+  const applyMultiFrame = (frame: Uint8Array) => {
     if (!incomingMeta || !multiBuffer || frame.byteLength <= 8) return;
     const view = new DataView(frame.buffer, frame.byteOffset, 8);
     const offset = view.getFloat64(0, true);
@@ -2107,6 +2400,16 @@ function attachFileChannel(channel: RTCDataChannel, partnerName: string): void {
       multiBuffer.set(payload, offset);
     }
     updateDlProgress(payload.byteLength);
+  };
+
+  onMultiDataChunk = (frame: Uint8Array) => {
+    if (!incomingMeta || !multiBuffer) {
+      // Buffer frames arriving slightly ahead of file-start across separate SCTP streams
+      if (pendingMultiFrames.length < 256) pendingMultiFrames.push(frame);
+      return;
+    }
+    if (frame.byteLength <= 8) return;
+    applyMultiFrame(frame);
     if (endRequested && received >= incomingMeta.size) {
       void finalizeIncomingFile();
     }
@@ -2167,12 +2470,20 @@ function attachFileChannel(channel: RTCDataChannel, partnerName: string): void {
           targetDir: typeof msg.targetDir === 'string' ? msg.targetDir : undefined,
           clipboardPaste: Boolean(msg.clipboardPaste),
           clipboardPreload: Boolean(msg.clipboardPreload),
+          clipboardBatchIdx: typeof msg.clipboardBatchIdx === 'number' ? msg.clipboardBatchIdx : undefined,
+          clipboardBatchCount: typeof msg.clipboardBatchCount === 'number' ? msg.clipboardBatchCount : undefined,
         };
         chunks = [];
         multiBuffer = incomingMeta.multi && msg.size > 0 ? new Uint8Array(msg.size) : null;
         received = 0;
         endRequested = false;
         finalizing = false;
+        if (multiBuffer && pendingMultiFrames.length > 0) {
+          const queued = pendingMultiFrames.splice(0);
+          for (const qf of queued) applyMultiFrame(qf);
+        } else {
+          pendingMultiFrames = [];
+        }
         if (!incomingMeta.clipboardPaste && !incomingMeta.clipboardPreload) {
           lastDlSpeedMs = performance.now();
           lastDlSpeedBytes = 0;
@@ -2561,6 +2872,8 @@ async function init(): Promise<void> {
   platform = info.platform;
   document.body.classList.toggle('platform-darwin', platform === 'darwin');
   if (info.deviceModel) localDeviceModel = info.deviceModel;
+  if (info.appVersion) localAppVersion = info.appVersion;
+  if (info.osVersion) localOsVersion = info.osVersion;
   settings = await window.remoteApi.getSettings();
   applyTheme(settings.themeColor || 'blue', settings.themeMode || 'light');
   displays = await window.remoteApi.getDisplays();
@@ -2595,7 +2908,7 @@ async function init(): Promise<void> {
   };
   syncPrivacyUi();
   $<HTMLSelectElement>('hostQualitySelect').value =
-    settings.defaultQuality === 'crisp-30' ? 'balanced-60' : settings.defaultQuality || 'native-ultra';
+    settings.defaultQuality || 'native-ultra';
 
   $<HTMLSelectElement>('hostDisplaySelect').innerHTML = displays
     .map((d) => `<option value="${d.id}">${d.name} (${d.physicalWidth}×${d.physicalHeight})</option>`)
@@ -3109,11 +3422,60 @@ async function init(): Promise<void> {
     }
   };
   for (const dot of Array.from(document.querySelectorAll('.theme-dot'))) {
+    if (dot.id === 'themeCustomDot') continue;
     (dot as HTMLButtonElement).onclick = () => {
       const color = (dot.getAttribute('data-theme-color') || 'blue') as ThemeColorId;
       applyTheme(color, settings.themeMode || 'light');
       settings.themeColor = color;
       window.remoteApi.updateSettings({ themeColor: color });
+    };
+  }
+  const toggleClientNetPopover = (anchorBtn: HTMLElement) => {
+    const pop = $('clientNetPopover');
+    const willOpen = pop.classList.contains('hidden');
+    if (willOpen) {
+      const rect = anchorBtn.getBoundingClientRect();
+      pop.style.top = `${Math.round(rect.bottom + 8)}px`;
+      pop.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+      pop.classList.remove('hidden');
+      $('topNetStatus').classList.toggle('active', anchorBtn.id === 'topNetStatus');
+      $('coNetStatus').classList.toggle('active', anchorBtn.id === 'coNetStatus');
+    } else {
+      pop.classList.add('hidden');
+      $('topNetStatus').classList.remove('active');
+      $('coNetStatus').classList.remove('active');
+    }
+  };
+  $('topNetStatus').onclick = (e) => {
+    e.stopPropagation();
+    toggleClientNetPopover($('topNetStatus'));
+  };
+  $('coNetStatus').onclick = (e) => {
+    e.stopPropagation();
+    toggleClientNetPopover($('coNetStatus'));
+  };
+  document.addEventListener('click', (e) => {
+    const pop = document.getElementById('clientNetPopover');
+    if (!pop || pop.classList.contains('hidden')) return;
+    const t = e.target as Node;
+    if (!pop.contains(t) && !$('topNetStatus').contains(t) && !$('coNetStatus').contains(t)) {
+      pop.classList.add('hidden');
+      $('topNetStatus').classList.remove('active');
+      $('coNetStatus').classList.remove('active');
+    }
+  });
+  const customPicker = document.getElementById('themeCustomPicker') as HTMLInputElement | null;
+  if (customPicker) {
+    customPicker.oninput = () => {
+      const hex = customPicker.value as ThemeColorId;
+      applyTheme(hex, settings.themeMode || 'light');
+      settings.themeColor = hex;
+    };
+    customPicker.onchange = () => {
+      const hex = customPicker.value as ThemeColorId;
+      applyTheme(hex, settings.themeMode || 'light');
+      settings.themeColor = hex;
+      window.remoteApi.updateSettings({ themeColor: hex });
     };
   }
   $<HTMLSelectElement>('themeModeSelect').onchange = (e) => {
@@ -3676,7 +4038,23 @@ async function init(): Promise<void> {
   window.remoteApi.onSessionSignalOut((msg) => {
     sendSignal(msg);
   });
+  window.remoteApi.onNativeCoreEndpoints((endpoints) => {
+    if (nativeCorePeerId) {
+      sendSignal({
+        type: 'native-signal',
+        targetDeviceId: nativeCorePeerId,
+        fromDeviceId: settings.deviceId,
+        payload: { kind: 'endpoints', endpoints },
+      });
+    }
+  });
   window.remoteApi.onSessionEndedNotify((rec) => {
+    if (nativeCoreRole === 'viewer') {
+      nativeCoreRole = null;
+      nativeCorePeerId = null;
+      pendingRemoteNativeEndpoints = [];
+      window.remoteApi.stopNativeCore().catch(() => {});
+    }
     if (rec) {
       const nextHist = [rec, ...(settings.sessionHistory || []).filter((s) => s.deviceId !== rec.deviceId)].slice(0, 30);
       settings.sessionHistory = nextHist;

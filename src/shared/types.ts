@@ -12,41 +12,41 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Record<QualityPresetId, QualityPreset> = {
   'native-ultra': {
     id: 'native-ultra',
-    label: '超清画质 (60fps / 150Mbps)',
-    shortLabel: '超清',
-    maxBitrateKbps: 150000,
-    maxFramerate: 60,
+    label: '原画 (最高4K / 144Hz / 25Mbps)',
+    shortLabel: '原画',
+    maxBitrateKbps: 25000,
+    maxFramerate: 144,
     preferredCodec: 'H264',
   },
   'balanced-60': {
     id: 'balanced-60',
-    label: '高清 (60fps / 40Mbps)',
-    shortLabel: '高清',
-    maxBitrateKbps: 40000,
+    label: '超清 (60fps / 10Mbps / 1080P)',
+    shortLabel: '超清',
+    maxBitrateKbps: 10000,
     maxFramerate: 60,
     preferredCodec: 'H264',
   },
   'crisp-30': {
     id: 'crisp-30',
-    label: '高清 (60fps / 40Mbps)',
+    label: '高清 (50fps / 6.5Mbps / 85%)',
     shortLabel: '高清',
-    maxBitrateKbps: 40000,
-    maxFramerate: 60,
+    maxBitrateKbps: 6500,
+    maxFramerate: 50,
     preferredCodec: 'H264',
   },
   'smooth-low': {
     id: 'smooth-low',
-    label: '流畅 (30fps / 12Mbps)',
+    label: '流畅 (30fps / 2.5Mbps / 65%)',
     shortLabel: '流畅',
-    maxBitrateKbps: 12000,
+    maxBitrateKbps: 2500,
     maxFramerate: 30,
     preferredCodec: 'H264',
   },
   auto: {
     id: 'auto',
-    label: '自动 (智能适配)',
-    shortLabel: '自动',
-    maxBitrateKbps: 60000,
+    label: '自适应 (智能动态调节)',
+    shortLabel: '自适应',
+    maxBitrateKbps: 10000,
     maxFramerate: 60,
     preferredCodec: 'H264',
   },
@@ -116,7 +116,7 @@ export interface BoundDevice {
   online?: boolean;
 }
 
-export type ThemeColorId = 'blue' | 'purple' | 'green' | 'orange' | 'pink';
+export type ThemeColorId = 'blue' | 'purple' | 'green' | 'orange' | 'pink' | (string & {});
 export type ThemeModeId = 'light' | 'dark';
 export type PrivacyScreenStyle = 'dark-shield' | 'aurora-blur' | 'custom-text' | 'custom-image';
 
@@ -171,6 +171,19 @@ export type SignalingMessage =
       fromDeviceId: string;
       hostPlatform: string;
       hostName: string;
+      hostVersion?: string;
+      hostOs?: string;
+      privacyScreenEnabled?: boolean;
+      displays?: Array<{ id: string; displayId?: string; name: string; res: string }>;
+      activeDisplayId?: string;
+      nativeCore?: {
+        sessionId: string;
+        secret: string;
+        relayWsUrl: string;
+        udpRelay?: string;
+        stunAddr?: string;
+        displayIndex?: number;
+      };
     }
   | { type: 'connect-rejected'; targetDeviceId: string; reason: string }
   | { type: 'query-status'; deviceIds: string[] }
@@ -182,6 +195,7 @@ export type SignalingMessage =
   | { type: 'answer'; targetDeviceId: string; fromDeviceId: string; sdp: string }
   | { type: 'ice-candidate'; targetDeviceId: string; fromDeviceId: string; candidate: RTCIceCandidateInit }
   | { type: 'disconnect-peer'; targetDeviceId: string; fromDeviceId: string }
+  | { type: 'native-signal'; targetDeviceId: string; fromDeviceId: string; payload: unknown }
   | { type: 'error'; message: string };
 
 export type RemoteInputEvent =

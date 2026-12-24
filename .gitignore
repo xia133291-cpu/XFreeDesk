@@ -3,4 +3,5 @@ dist/
 release/
 deploy/.env
 deploy/mysql-data/
+native/rust-core/target/
 *.log

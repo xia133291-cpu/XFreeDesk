@@ -244,11 +244,36 @@ public static class NativeInput {
         SetProcessDPIAware();
         SystemParametersInfo(0x0057, 0, IntPtr.Zero, 0);
         loopRunning = true;
+        Thread cursorThread = new Thread(() => {
+            string lastCss = "default";
+            while (loopRunning) {
+                try {
+                    if (cursorHidden) {
+                        var ci = new CURSORINFO();
+                        ci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
+                        if (GetCursorInfo(ref ci) && ci.hCursor != IntPtr.Zero) {
+                            string css = ResolveCursorCss(ci.hCursor);
+                            if (css != lastCss) {
+                                lastCss = css;
+                                Console.Out.WriteLine("CURSOR:" + css);
+                                Console.Out.Flush();
+                            }
+                        }
+                    } else {
+                        lastCss = "default";
+                    }
+                } catch { }
+                Thread.Sleep(25);
+            }
+        });
+        cursorThread.IsBackground = true;
+        cursorThread.Start();
         try {
             string line;
             while ((line = Console.In.ReadLine()) != null) {
                 if (line.Length == 0) continue;
-                if (line == "HC" || line == "RC") { RestoreCursor(); continue; }
+                if (line == "HC") { HideCursor(); continue; }
+                if (line == "RC") { RestoreCursor(); continue; }
                 string[] parts = line.Split('|');
                 if (parts.Length < 2) continue;
                 string cmd = parts[0];
@@ -381,8 +406,10 @@ while (true) {
     }
   }
 
-  public setCursorHidden(_hidden: boolean): void {
-    // Native host cursor mode: keep host cursor visible at all times
+  public setCursorHidden(hidden: boolean): void {
+    if (process.platform !== 'win32') return;
+    if (!this.worker || !this.worker.stdin || !this.worker.stdin.writable) return;
+    this.worker.stdin.write(hidden ? 'HC\n' : 'RC\n');
   }
 
   public stop(): void {

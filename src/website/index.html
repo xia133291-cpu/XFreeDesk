@@ -36,7 +36,7 @@
         <p class="hero-pain">告别“不开 VIP 就限画质、高峰期被挤下线”的妥协</p>
         <h1><span class="brand-x">X</span>FreeDesk 让你随时随地，<br /><span class="accent">免费且安全地掌控每一台设备。</span></h1>
         <p class="hero-desc">
-          不设付费门槛与画质枷锁，原生 60fps 150Mbps 超清画质直出、毫秒级 P2P 直连与端到端 AES-256 加密，让跨设备协作始终如临本机。
+          不设付费门槛与画质枷锁，Rust 原生 4K / 144Hz 原画直出、多屏标签秒切与浏览器式拖拽拆窗、Ctrl+V 跨端直贴文件与隐私屏保护，让跨设备协作始终如临本机。
         </p>
         <div class="hero-cta">
           <a id="btnHeroDownload" href="#download" class="btn-primary-lg">
@@ -47,8 +47,8 @@
         </div>
         <div class="hero-meta">
           <span><i data-lucide="monitor" class="ico-xs"></i> 支持 Windows 10/11 &amp; macOS</span>
-          <span><i data-lucide="shield-check" class="ico-xs"></i> DTLS / AES-256 端到端加密</span>
-          <span><i data-lucide="zap" class="ico-xs"></i> 一键静默在线升级</span>
+          <span><i data-lucide="shield-check" class="ico-xs"></i> 端到端加密 + 隐私屏保护</span>
+          <span><i data-lucide="zap" class="ico-xs"></i> 4K 144Hz · 多屏拖拽拆窗</span>
         </div>
 
         <div class="showcase-window">
@@ -100,13 +100,14 @@
                   <span class="sv-id">208 519 734</span>
                   <span class="sv-enc">✓ 已加密</span>
                   <span class="sv-pill-btn active">⋮⋮ 工具栏</span>
-                  <span class="sv-pill-btn">⊞ 工作台</span>
+                  <span class="sv-pill-btn active">屏幕 1 (1920×1080)</span>
+                  <span class="sv-pill-btn">扩展屏 (2560×1440)</span>
                 </div>
                 <div class="sv-tr">
                   <span>◷ 会话时长 <b>00:05:26</b></span>
                   <span>⚡ 24 ms</span>
-                  <span>∿ 60 fps</span>
-                  <span>1920×1080 · 18.4 Mbps</span>
+                  <span>∿ 144 fps</span>
+                  <span>2560×1440 · 25.0 Mbps</span>
                 </div>
               </div>
               <div class="sv-toolbar">
@@ -114,11 +115,12 @@
                 <span class="sv-tb-chk">☐ 1:1</span>
                 <span class="sv-tb-sel">快捷键 ▾</span>
                 <span class="sv-tb-chk on">☑ 声音</span>
-                <span class="sv-tb-btn">剪贴板</span>
                 <span class="sv-tb-btn">文件</span>
+                <span class="sv-tb-btn">分屏</span>
                 <span class="sv-tb-btn">截图</span>
+                <span class="sv-tb-btn">隐私屏: 已开启</span>
                 <span class="sv-tb-btn">全屏</span>
-                <span class="sv-tb-sel">画质: 超清画质 ▾</span>
+                <span class="sv-tb-sel">画质: 原画 ▾</span>
                 <span class="sv-tb-end">结束会话</span>
               </div>
               <div class="sv-canvas">
@@ -227,33 +229,33 @@
         <div class="features-grid">
           <article class="feature-card">
             <div class="fc-icon"><i data-lucide="monitor-check" class="ico-md"></i></div>
-            <h3>Native 60fps 150Mbps 超清</h3>
-            <p>支持 1:1 物理像素直出与高分屏 HiDPI 适配，代码调试与设计审阅边缘锐利不发虚。</p>
+            <h3>4K / 144Hz 原画直出</h3>
+            <p>Rust 原生 DXGI / CoreGraphics 硬件编码直连，支持原画、超清、高清、流畅与自适应多档即时切换。</p>
           </article>
           <article class="feature-card">
-            <div class="fc-icon"><i data-lucide="gauge" class="ico-md"></i></div>
-            <h3>低延迟 P2P 直连</h3>
-            <p>基于 WebRTC ICE 智能协商最优网络路径，支持 8ms 键鼠响应与系统立体声实时转发。</p>
+            <div class="fc-icon"><i data-lucide="columns-2" class="ico-md"></i></div>
+            <h3>多屏标签秒切与拖拽拆窗</h3>
+            <p>顶栏标签一键或 Ctrl+Alt+←/→ 切屏，支持同屏分栏浏览，也可像浏览器一样拖出标签独立显示多屏。</p>
           </article>
           <article class="feature-card">
             <div class="fc-icon"><i data-lucide="folder-sync" class="ico-md"></i></div>
-            <h3>双向高速文件传输</h3>
-            <p>支持悬浮拖拽抽屉与双栏目录浏览（含盘符切换），传输进度实时可见，稳定不卡顿。</p>
+            <h3>Ctrl+V 跨端粘贴与文件管理</h3>
+            <p>本机复制文件后在远端直接右键或 Ctrl+V 粘贴传输，内置双栏目录浏览器支持批量删除、暂停与取消。</p>
           </article>
           <article class="feature-card">
-            <div class="fc-icon"><i data-lucide="link" class="ico-md"></i></div>
-            <h3>同账号设备免密直连</h3>
-            <p>登录账号并绑定名下设备后，跨电脑一键发起远程控制，无需每次手动输入设备码与密码。</p>
+            <div class="fc-icon"><i data-lucide="eye-off" class="ico-md"></i></div>
+            <h3>隐私屏保护与免密直连</h3>
+            <p>支持一键遮蔽被控端物理屏幕（可自定义画面与文字），同账号绑定设备免密秒连，安全不泄密。</p>
           </article>
           <article class="feature-card">
-            <div class="fc-icon"><i data-lucide="lock" class="ico-md"></i></div>
-            <h3>DTLS / AES-256 端到端加密</h3>
-            <p>全程加密媒体与控制通道，支持随机/自定义密码、被控弹窗二次确认与断开自动锁屏。</p>
+            <div class="fc-icon"><i data-lucide="activity" class="ico-md"></i></div>
+            <h3>实时网络详情与自定义主题</h3>
+            <p>顶栏实时显示延迟、帧率、码率与加密状态并支持展开详情面板，内置多种主题色与自定义色盘。</p>
           </article>
           <article class="feature-card">
             <div class="fc-icon"><i data-lucide="refresh-cw" class="ico-md"></i></div>
             <h3>推送提醒一键静默升级</h3>
-            <p>新版本发布即时气泡提醒，在线增量下载并自动重启完成升级，无需反复下载安装包。</p>
+            <p>新版本发布即时提醒，在线增量下载并自动重启完成升级，无需反复下载安装包。</p>
           </article>
         </div>
       </div>
@@ -273,16 +275,16 @@
         </div>
         <div class="sec-cards">
           <div class="sec-stat-card">
-            <span class="sec-num">AES-256</span>
-            <span class="sec-lbl">DTLS 端到端通道加密</span>
+            <span class="sec-num">4K / 144Hz</span>
+            <span class="sec-lbl">原画高刷原生硬件直出</span>
           </div>
           <div class="sec-stat-card">
-            <span class="sec-num">60 fps</span>
-            <span class="sec-lbl">超清画质高帧率传输</span>
+            <span class="sec-num">多屏拆窗</span>
+            <span class="sec-lbl">标签拖拽独立原生窗口</span>
           </div>
           <div class="sec-stat-card">
-            <span class="sec-num">150 Mbps</span>
-            <span class="sec-lbl">超清画质峰值码率</span>
+            <span class="sec-num">E2E 加密</span>
+            <span class="sec-lbl">ChaCha20 / DTLS 通道加密</span>
           </div>
           <div class="sec-stat-card">
             <span class="sec-num">Win / Mac</span>

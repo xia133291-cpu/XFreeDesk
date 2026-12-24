@@ -16,6 +16,13 @@ let config: {
   hostId: string;
   hostName: string;
   hostPlatform: string;
+  hostVersion?: string;
+  hostOs?: string;
+  viewerVersion?: string;
+  viewerOs?: string;
+  privacyScreenEnabled?: boolean;
+  displays?: Array<{ id: string; displayId?: string; name: string; res: string }>;
+  activeDisplayId?: string;
   deviceId: string;
   quality: QualityPresetId;
   viewOnly: boolean;
@@ -56,8 +63,20 @@ function formatId(id: string): string {
 function showToast(text: string, type: 'info' | 'success' | 'error' = 'info'): void {
   const el = document.createElement('div');
   el.className = `toast-item ${type}`;
-  el.textContent = text;
+  const iconSvg =
+    type === 'success'
+      ? '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
+      : type === 'error'
+        ? '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="5" x2="11" y2="11"/><line x1="11" y1="5" x2="5" y2="11"/></svg>'
+        : '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="3"/></svg>';
+  const ico = document.createElement('span');
+  ico.className = 'toast-ico';
+  ico.innerHTML = iconSvg;
+  const txt = document.createElement('span');
+  txt.textContent = text;
+  el.append(ico, txt);
   $('toastContainer').appendChild(el);
+  setTimeout(() => el.classList.add('toast-leave'), 2350);
   setTimeout(() => el.remove(), 2600);
 }
 
@@ -68,13 +87,13 @@ function optimizeMediaSdp(sdp: string): string {
     }
     return match;
   });
-  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/, '$1b=AS:150000\r\n');
+  out = out.replace(/(m=video .*?\r\n(?:c=.*\r\n)?)/g, '$1b=AS:25000\r\n');
   const videoPts: string[] = [];
   out.replace(/a=rtpmap:(\d+) (?:VP9|VP8|H264|AV1)\/90000\r\n/g, (_m, pt) => {
     videoPts.push(pt);
     return _m;
   });
-  const bitrateFmtp = 'x-google-min-bitrate=6000;x-google-start-bitrate=25000;x-google-max-bitrate=150000';
+  const bitrateFmtp = 'x-google-min-bitrate=2000;x-google-start-bitrate=8000;x-google-max-bitrate=60000';
   for (const pt of videoPts) {
     const fmtpRe = new RegExp(`(a=fmtp:${pt} )([^\\r\\n]+)(\\r\\n)`);
     if (fmtpRe.test(out)) {
@@ -105,12 +124,84 @@ function syncPrivacyButtonUi(enabled: boolean): void {
 
 function sendControl(ev: RemoteInputEvent): void {
   if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+  if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+    if (ev.type === 'key-down' || ev.type === 'key-up' || ev.type === 'shortcut') {
+      nativeWs.send(JSON.stringify(ev));
+      return;
+    }
+    if (ev.type === 'mouse-move' || ev.type === 'mouse-down' || ev.type === 'mouse-up' || ev.type === 'mouse-wheel') {
+      const dIdx = ev.displayId
+        ? Math.max(0, remoteDisplays.findIndex((d) => (d.displayId || d.id) === ev.displayId || d.id === ev.displayId))
+        : getActiveNativeDisplayIdx();
+      if (ev.type === 'mouse-wheel') {
+        nativeWs.send(JSON.stringify({ type: 'mouse-wheel', deltaY: ev.deltaY }));
+      } else {
+        nativeWs.send(JSON.stringify({ ...ev, display_idx: dIdx }));
+      }
+      return;
+    }
+    if (ev.type === 'clipboard-sync') {
+      const utf8Bytes = new TextEncoder().encode(ev.text).byteLength;
+      if (utf8Bytes > 0 && utf8Bytes <= 1200) {
+        nativeWs.send(JSON.stringify(ev));
+        return;
+      }
+    }
+  }
   if (controlChannel && controlChannel.readyState === 'open') {
     controlChannel.send(JSON.stringify(ev));
   }
 }
 
+const NATIVE_QUALITY_MAP: Record<string, { kbps: number; fps: number; scalePct: number; label: string }> = {
+  'native-ultra': { kbps: 25000, fps: 144, scalePct: 100, label: '原画 (最高4K / 144Hz / 25Mbps)' },
+  'balanced-60': { kbps: 10000, fps: 60, scalePct: 100, label: '超清 (60fps / 100% / 10Mbps)' },
+  'crisp-30': { kbps: 6500, fps: 50, scalePct: 85, label: '高清 (50fps / 85% / 6.5Mbps)' },
+  'smooth-low': { kbps: 2500, fps: 30, scalePct: 65, label: '流畅 (30fps / 65% / 2.5Mbps)' },
+  auto: { kbps: 10000, fps: 60, scalePct: 100, label: '自适应 (智能动态调节)' },
+};
+
+let autoAdaptiveTier: 'balanced-60' | 'crisp-30' | 'smooth-low' = 'balanced-60';
+let autoGoodStreak = 0;
+
+function applyAutoAdaptiveStep(rttMs: number, lossPct: number): void {
+  const activePreset = ($<HTMLSelectElement>('tbQualitySelect')?.value || config?.quality || 'native-ultra') as string;
+  if (activePreset !== 'auto' || !nativeWs || nativeWs.readyState !== WebSocket.OPEN) return;
+
+  let desired: 'balanced-60' | 'crisp-30' | 'smooth-low' = autoAdaptiveTier;
+  if (rttMs > 120 || lossPct >= 2.0) {
+    autoGoodStreak = 0;
+    desired = 'smooth-low';
+  } else if (rttMs > 60 || lossPct >= 0.5) {
+    autoGoodStreak = 0;
+    desired = 'crisp-30';
+  } else {
+    autoGoodStreak += 1;
+    if (autoAdaptiveTier === 'balanced-60' || autoGoodStreak >= 3) {
+      desired = 'balanced-60';
+    }
+  }
+
+  if (desired !== autoAdaptiveTier) {
+    autoAdaptiveTier = desired;
+    const q = NATIVE_QUALITY_MAP[desired];
+    nativeWs.send(JSON.stringify({ type: 'bitrate', kbps: q.kbps, fps: q.fps, scalePct: q.scalePct }));
+  }
+}
+
 function sendSessionCommand(ev: RemoteInputEvent): void {
+  if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+    if (ev.type === 'switch-display') {
+      const idx = Math.max(0, remoteDisplays.findIndex((d) => d.id === ev.displayId));
+      nativeWs.send(JSON.stringify({ type: 'switch-display', displayIndex: idx }));
+      return;
+    }
+    if (ev.type === 'quality-change') {
+      const q = NATIVE_QUALITY_MAP[ev.preset] || NATIVE_QUALITY_MAP['native-ultra'];
+      nativeWs.send(JSON.stringify({ type: 'bitrate', kbps: q.kbps, fps: q.fps, scalePct: q.scalePct }));
+      nativeWs.send(JSON.stringify({ type: 'keyframe' }));
+    }
+  }
   if (controlChannel && controlChannel.readyState === 'open') {
     controlChannel.send(JSON.stringify(ev));
   }
@@ -192,26 +283,37 @@ function fastYield(): Promise<void> {
 async function waitChannelDrain(ch: RTCDataChannel, highWaterBytes: number): Promise<boolean> {
   if (ch.readyState !== 'open') return false;
   if (ch.bufferedAmount <= highWaterBytes) return true;
-  ch.bufferedAmountLowThreshold = Math.min(2 * 1024 * 1024, Math.floor(highWaterBytes / 2));
-  await new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      ch.removeEventListener('bufferedamountlow', finish);
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = window.setTimeout(finish, 25);
-    ch.addEventListener('bufferedamountlow', finish, { once: true });
-  });
+  ch.bufferedAmountLowThreshold = Math.min(512 * 1024, Math.floor(highWaterBytes / 2));
+  const deadline = performance.now() + 30000;
+  while (ch.readyState === 'open' && ch.bufferedAmount > highWaterBytes) {
+    if (performance.now() > deadline) return false;
+    await new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        ch.removeEventListener('bufferedamountlow', finish);
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(finish, 40);
+      ch.addEventListener('bufferedamountlow', finish, { once: true });
+    });
+  }
   return ch.readyState === 'open';
 }
 
-async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPaste = false, clipboardPreload = false, relativePath?: string): Promise<void> {
+async function streamFileToRemote(
+  name: string,
+  bytes: Uint8Array,
+  clipboardPaste = false,
+  clipboardPreload = false,
+  relativePath?: string,
+  clipboardBatch?: { idx: number; count: number }
+): Promise<boolean> {
   if (!fileChannel || fileChannel.readyState !== 'open') {
     if (!clipboardPreload) showToast('文件通道尚未就绪', 'error');
-    return;
+    return false;
   }
   if (!clipboardPreload) {
     showToast(clipboardPaste ? `正在传输粘贴文件：${name}` : `正在传输文件：${name}`, 'info');
@@ -221,9 +323,21 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
     updateFileTransferUi(name, 0, bytes.byteLength);
   }
   const openLanes = fileDataChannels.filter((c) => c.readyState === 'open');
-  const useMulti = !clipboardPaste && !clipboardPreload && openLanes.length >= 2 && bytes.byteLength >= 256 * 1024;
-  fileChannel.send(JSON.stringify({ type: 'file-start', name, size: bytes.byteLength, multi: useMulti, clipboardPaste, clipboardPreload, relativePath }));
+  // Keep clipboard paste/preload on single ordered fileChannel for 100% reliability across all host versions
+  const useMulti = !clipboardPaste && !clipboardPreload && openLanes.length >= 2 && bytes.byteLength >= 512 * 1024;
+  fileChannel.send(JSON.stringify({
+    type: 'file-start',
+    name,
+    size: bytes.byteLength,
+    multi: useMulti,
+    clipboardPaste,
+    clipboardPreload,
+    relativePath,
+    ...(clipboardBatch ? { clipboardBatchIdx: clipboardBatch.idx, clipboardBatchCount: clipboardBatch.count } : {}),
+  }));
   if (useMulti) {
+    // Allow file-start on control SCTP stream to reach older hosts before secondary data lanes send
+    await new Promise((r) => setTimeout(r, 20));
     const chunkSize = 56 * 1024;
     const laneHighWater = 1024 * 1024;
     let nextOffset = 0;
@@ -238,15 +352,15 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
       let lastYield = performance.now();
       let failCount = 0;
       while (!aborted) {
-        if (activeFileCtrl?.cancelled) { aborted = true; return; }
-        while (activeFileCtrl?.paused && !activeFileCtrl?.cancelled) {
+        if (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled) { aborted = true; return; }
+        while (!clipboardPaste && !clipboardPreload && activeFileCtrl?.paused && !activeFileCtrl?.cancelled) {
           if (lane.readyState !== 'open') { aborted = true; return; }
           await new Promise((r) => setTimeout(r, 120));
           lastSpeedMs = performance.now();
           lastSpeedBytes = completedBytes;
         }
-        if (activeFileCtrl?.cancelled || aborted) { aborted = true; return; }
-        if (lane.readyState !== 'open' || !fileChannel || fileChannel.readyState !== 'open') { aborted = true; return; }
+        if (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled) { aborted = true; return; }
+        if (aborted || lane.readyState !== 'open' || !fileChannel || fileChannel.readyState !== 'open') { aborted = true; return; }
         const myOffset = nextOffset;
         if (myOffset >= bytes.byteLength) return;
         const myEnd = Math.min(bytes.byteLength, myOffset + chunkSize);
@@ -286,9 +400,9 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
           }
         }
         completedBytes += myEnd - myOffset;
-        if (activeFileCtrl) activeFileCtrl.sent = completedBytes;
+        if (!clipboardPaste && !clipboardPreload && activeFileCtrl) activeFileCtrl.sent = completedBytes;
         const now = performance.now();
-        if (now - lastUiUpdate >= 200 || completedBytes >= bytes.byteLength) {
+        if (!clipboardPaste && !clipboardPreload && (now - lastUiUpdate >= 200 || completedBytes >= bytes.byteLength)) {
           const dt = (now - lastSpeedMs) / 1000;
           if (dt >= 0.2 && activeFileCtrl) {
             activeFileCtrl.speedBps = (completedBytes - lastSpeedBytes) / dt;
@@ -306,15 +420,15 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
     };
 
     await Promise.all(openLanes.map((l) => runLane(l)));
-    if (aborted || activeFileCtrl?.cancelled) {
-      if (!activeFileCtrl?.cancelled) showToast(`文件传输中断：${name}`, 'error');
-      return;
+    if (aborted || (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled)) {
+      if (!clipboardPreload && (!activeFileCtrl?.cancelled || clipboardPaste)) showToast(`文件传输中断：${name}`, 'error');
+      return false;
     }
     if (fileChannel.readyState === 'open') {
       fileChannel.send(JSON.stringify({ type: 'file-end' }));
     }
-    activeFileCtrl = null;
-    return;
+    if (!clipboardPaste && !clipboardPreload) activeFileCtrl = null;
+    return true;
   }
   const chunkSize = 60 * 1024;
   let offset = 0;
@@ -325,18 +439,18 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
   let failCount = 0;
   while (offset < bytes.byteLength) {
     if (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled) {
-      return;
+      return false;
     }
     while (!clipboardPaste && !clipboardPreload && activeFileCtrl?.paused && !activeFileCtrl?.cancelled) {
-      if (fileChannel.readyState !== 'open') return;
+      if (fileChannel.readyState !== 'open') return false;
       await new Promise((r) => setTimeout(r, 120));
       lastSpeedMs = performance.now();
       lastSpeedBytes = offset;
     }
-    if (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled) return;
-    if (!(await waitChannelDrain(fileChannel, 4 * 1024 * 1024))) {
+    if (!clipboardPaste && !clipboardPreload && activeFileCtrl?.cancelled) return false;
+    if (!(await waitChannelDrain(fileChannel, 1024 * 1024))) {
       if (!clipboardPreload) showToast(`文件传输中断：${name}`, 'error');
-      return;
+      return false;
     }
     const end = Math.min(bytes.byteLength, offset + chunkSize);
     try {
@@ -346,7 +460,7 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
       failCount += 1;
       if (failCount >= 50) {
         if (!clipboardPreload) showToast(`文件发送失败：${name}`, 'error');
-        return;
+        return false;
       }
       await new Promise((r) => setTimeout(r, 20));
       continue;
@@ -371,51 +485,132 @@ async function streamFileToRemote(name: string, bytes: Uint8Array, clipboardPast
       await fastYield();
     }
   }
-  if (fileChannel.readyState === 'open') {
-    fileChannel.send(JSON.stringify({ type: 'file-end' }));
-  }
+  if (fileChannel.readyState !== 'open') return false;
+  fileChannel.send(JSON.stringify({ type: 'file-end' }));
   if (!clipboardPaste && !clipboardPreload) activeFileCtrl = null;
+  return true;
 }
 
+let lastSyncedClipText = '';
 let lastPreloadedFileSig = '';
-let preloadInFlight = false;
+let inFlightPreloadSig = '';
+let metaCheckInFlight = false;
+let queuedFileResync = false;
+let preloadPromise: Promise<void> | null = null;
+let pendingPasteSig = '';
+let pendingPreloadResolve: (() => void) | null = null;
+
+function dispatchClipboardText(text: string): void {
+  lastSyncedClipText = text;
+  // Writing text onto remote clipboard empties remote CF_HDROP, so allow file re-sync next time
+  lastPreloadedFileSig = '';
+  sendControl({ type: 'clipboard-sync', text });
+}
+
+async function syncLocalClipboardTextToRemote(): Promise<void> {
+  if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+  const text = await window.remoteApi.readClipboard();
+  if (!text || text === lastSyncedClipText) return;
+  dispatchClipboardText(text);
+}
 
 async function syncLocalClipboardFilesToRemote(): Promise<void> {
-  if (preloadInFlight || !fileChannel || fileChannel.readyState !== 'open') return;
-  preloadInFlight = true;
-  try {
-    const files = await window.remoteApi.readClipboardFiles();
-    if (!files || files.length === 0) return;
-    const sig = files.map((f) => `${f.name}:${f.size}`).join('|');
-    if (sig === lastPreloadedFileSig) return;
-    for (const f of files) {
-      await streamFileToRemote(f.name, f.bytes, false, true);
-    }
-    lastPreloadedFileSig = sig;
-  } finally {
-    preloadInFlight = false;
+  const nativeReady = Boolean(nativeWs && nativeWs.readyState === WebSocket.OPEN);
+  if (!nativeReady && (!fileChannel || fileChannel.readyState !== 'open')) return;
+  if (metaCheckInFlight || preloadPromise) {
+    queuedFileResync = true;
+    return;
   }
+  metaCheckInFlight = true;
+  let meta: Array<{ name: string; size: number; path: string }> = [];
+  let sig = '';
+  try {
+    meta = await window.remoteApi.readClipboardFileMeta();
+    if (!meta || meta.length === 0) return;
+    sig = meta.map((f) => `${f.name}:${f.size}`).join('|');
+  } finally {
+    metaCheckInFlight = false;
+  }
+  if (!sig || sig === lastPreloadedFileSig || sig === inFlightPreloadSig) return;
+
+  // Sunlogin-style virtual clipboard: send lightweight metadata (<1ms) immediately;
+  // remote Explorer pulls bytes on-demand via IStream only when user clicks Paste / Ctrl+V.
+  if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+    nativeWs.send(JSON.stringify({ type: 'clipboard-file-offer', files: meta }));
+    lastPreloadedFileSig = sig;
+    const label = meta.length > 1 ? `${meta[0].name} 等 ${meta.length} 个文件` : meta[0].name;
+    showToast(`已同步剪贴板文件：${label}（可直接右键或 Ctrl+V 粘贴）`, 'success');
+    return;
+  }
+
+  inFlightPreloadSig = sig;
+  const waiter = new Promise<void>((res) => {
+    pendingPreloadResolve = res;
+    setTimeout(res, 15000);
+  });
+  preloadPromise = (async () => {
+    try {
+      const files = await window.remoteApi.readClipboardFiles();
+      if (!files || files.length === 0) return;
+      let allSent = true;
+      for (let i = 0; i < files.length; i++) {
+        const sentOk = await streamFileToRemote(files[i].name, files[i].bytes, false, true, undefined, { idx: i, count: files.length });
+        if (!sentOk) { allSent = false; break; }
+      }
+      if (allSent) await waiter;
+    } finally {
+      inFlightPreloadSig = '';
+      pendingPreloadResolve = null;
+      preloadPromise = null;
+      if (queuedFileResync) {
+        queuedFileResync = false;
+        queueMicrotask(() => {
+          void syncLocalClipboardFilesToRemote();
+        });
+      }
+    }
+  })();
+  await preloadPromise;
 }
 
 async function pasteClipboardFilesOrText(): Promise<boolean> {
-  const files = await window.remoteApi.readClipboardFiles();
-  if (files && files.length > 0) {
-    const sig = files.map((f) => `${f.name}:${f.size}`).join('|');
-    if (sig === lastPreloadedFileSig) {
-      sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
-      sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
-      sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
-      sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
-      showToast(`已粘贴文件：${files[0].name}`, 'success');
-      return true;
+  const meta = await window.remoteApi.readClipboardFileMeta();
+  if (!meta || meta.length === 0) return false;
+  const sig = meta.map((f) => `${f.name}:${f.size}`).join('|');
+  if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+    if (sig !== lastPreloadedFileSig) {
+      nativeWs.send(JSON.stringify({ type: 'clipboard-file-offer', files: meta }));
+      lastPreloadedFileSig = sig;
+      await new Promise((r) => setTimeout(r, 60));
     }
-    for (const f of files) {
-      await streamFileToRemote(f.name, f.bytes, true, false);
-    }
-    lastPreloadedFileSig = sig;
+    sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
+    sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
+    sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
+    sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
+    showToast(`已粘贴文件：${meta[0].name}`, 'success');
     return true;
   }
-  return false;
+  if (sig === lastPreloadedFileSig) {
+    sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
+    sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
+    sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
+    sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
+    showToast(`已粘贴文件：${meta[0].name}`, 'success');
+    return true;
+  }
+  if (sig === inFlightPreloadSig && preloadPromise) {
+    pendingPasteSig = sig;
+    showToast(`正在同步剪贴板文件：${meta[0].name}`, 'info');
+    await preloadPromise;
+    return true;
+  }
+  const files = await window.remoteApi.readClipboardFiles();
+  if (!files || files.length === 0) return false;
+  for (let i = 0; i < files.length; i++) {
+    await streamFileToRemote(files[i].name, files[i].bytes, true, false, undefined, { idx: i, count: files.length });
+  }
+  lastPreloadedFileSig = sig;
+  return true;
 }
 
 function getIceServers(): RTCIceServer[] {
@@ -436,9 +631,17 @@ function setupFileChannel(ch: RTCDataChannel): void {
   let incomingMeta: { name: string; size: number; multi?: boolean; relativePath?: string } | null = null;
   let chunks: Uint8Array[] = [];
   let multiBuffer: Uint8Array | null = null;
+  let pendingMultiFrames: Uint8Array[] = [];
   let received = 0;
   let endRequested = false;
   let finalizing = false;
+
+  const triggerInitialClipboardSync = () => {
+    void syncLocalClipboardFilesToRemote();
+    void syncLocalClipboardTextToRemote();
+  };
+  if (ch.readyState === 'open') triggerInitialClipboardSync();
+  else ch.addEventListener('open', triggerInitialClipboardSync);
 
   const finalizeIncoming = async () => {
     if (!incomingMeta || finalizing) return;
@@ -454,6 +657,7 @@ function setupFileChannel(ch: RTCDataChannel): void {
     }
     incomingMeta = null;
     multiBuffer = null;
+    pendingMultiFrames = [];
     chunks = [];
     endRequested = false;
     finalizing = false;
@@ -462,7 +666,7 @@ function setupFileChannel(ch: RTCDataChannel): void {
     showToast(`已接收文件至下载目录：${meta.name}`, 'success');
   };
 
-  onMultiDataChunk = (frame: Uint8Array) => {
+  const applyMultiFrame = (frame: Uint8Array) => {
     if (!incomingMeta || !multiBuffer || frame.byteLength <= 8) return;
     const offset = new DataView(frame.buffer, frame.byteOffset, 8).getFloat64(0, true);
     const payload = frame.subarray(8);
@@ -470,6 +674,15 @@ function setupFileChannel(ch: RTCDataChannel): void {
       multiBuffer.set(payload, offset);
     }
     received += payload.byteLength;
+  };
+
+  onMultiDataChunk = (frame: Uint8Array) => {
+    if (!incomingMeta || !multiBuffer) {
+      if (pendingMultiFrames.length < 256) pendingMultiFrames.push(frame);
+      return;
+    }
+    if (frame.byteLength <= 8) return;
+    applyMultiFrame(frame);
     if (endRequested && received >= incomingMeta.size) {
       void finalizeIncoming();
     }
@@ -479,7 +692,21 @@ function setupFileChannel(ch: RTCDataChannel): void {
     if (typeof ev.data === 'string') {
       const msg = JSON.parse(ev.data);
       if (msg.type === 'clipboard-file-ready') {
-        showToast(`已同步剪贴板文件至远端：${msg.name}（可直接右键粘贴）`, 'success');
+        if (inFlightPreloadSig) lastPreloadedFileSig = inFlightPreloadSig;
+        if (pendingPreloadResolve) {
+          pendingPreloadResolve();
+          pendingPreloadResolve = null;
+        }
+        if (pendingPasteSig && pendingPasteSig === lastPreloadedFileSig) {
+          pendingPasteSig = '';
+          sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
+          sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
+          sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
+          sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
+          showToast(`已粘贴文件到当前焦点窗口：${msg.name}`, 'success');
+        } else {
+          showToast(`已同步剪贴板文件至远端：${msg.name}（可直接右键粘贴）`, 'success');
+        }
       } else if (msg.type === 'paste-ready') {
         sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
         sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
@@ -496,6 +723,12 @@ function setupFileChannel(ch: RTCDataChannel): void {
         received = 0;
         endRequested = false;
         finalizing = false;
+        if (multiBuffer && pendingMultiFrames.length > 0) {
+          const queued = pendingMultiFrames.splice(0);
+          for (const qf of queued) applyMultiFrame(qf);
+        } else {
+          pendingMultiFrames = [];
+        }
       } else if (msg.type === 'file-end' && incomingMeta) {
         endRequested = true;
         if (!multiBuffer || received >= incomingMeta.size) {
@@ -513,16 +746,17 @@ function setupFileChannel(ch: RTCDataChannel): void {
 let activeDisplaySrcId = '';
 let remoteDisplays: Array<{ id: string; displayId?: string; name: string; res: string }> = [];
 let splitScreenMode = false;
-let multiWindowPending = false;
+let currentNativeWsPort = 0;
+const detachedDisplayIds = new Set<string>();
 const streamToSysDisplayId = new Map<string, string>();
 const sysDisplayStreams = new Map<string, MediaStream>();
-const popoutWindows = new Map<string, Window>();
 
 function getNormalizedCoordsForVideo(video: HTMLVideoElement, e: MouseEvent): { xNorm: number; yNorm: number } | null {
   if (!video.videoWidth || !video.videoHeight) return null;
   const rect = video.getBoundingClientRect();
   if (!rect.width || !rect.height) return null;
-  const fitObj = getComputedStyle(video).objectFit;
+  const view = video.ownerDocument?.defaultView || window;
+  const fitObj = view.getComputedStyle(video).objectFit;
   let renderW = rect.width, renderH = rect.height, offsetX = 0, offsetY = 0;
   if (fitObj === 'contain') {
     const videoAspect = video.videoWidth / video.videoHeight;
@@ -541,45 +775,135 @@ function getNormalizedCoordsForVideo(video: HTMLVideoElement, e: MouseEvent): { 
   return { xNorm: x, yNorm: y };
 }
 
-function applyViewerCursorMode(): void {
-  const controlOn = $<HTMLInputElement>('tbEnableControl').checked;
-  const cursorVal = controlOn ? 'none' : 'default';
-  $<HTMLVideoElement>('remoteVideo').style.cursor = cursorVal;
-  for (const v of Array.from(document.querySelectorAll('#splitStage video'))) {
-    (v as HTMLVideoElement).style.cursor = cursorVal;
+let currentRemoteCursorShape = 'default';
+
+function applyViewerCursorMode(shape?: string): void {
+  if (typeof shape === 'string' && shape) {
+    currentRemoteCursorShape = shape;
   }
-  for (const w of popoutWindows.values()) {
-    if (!w.closed) {
-      const pv = w.document.getElementById('popVideo') as HTMLVideoElement | null;
-      if (pv) pv.style.cursor = cursorVal;
+  const controlOn = $<HTMLInputElement>('tbEnableControl').checked;
+  const cursorVal = controlOn ? currentRemoteCursorShape : 'default';
+  $<HTMLVideoElement>('remoteVideo').style.cursor = cursorVal;
+  $<HTMLCanvasElement>('nativeCanvas').style.cursor = cursorVal;
+  // Split-screen shows multiple monitors side-by-side; hide local CSS cursor on split tiles to prevent double cursor.
+  const splitCursorVal = controlOn ? 'none' : 'default';
+  for (const v of Array.from(document.querySelectorAll('#splitStage video'))) {
+    (v as HTMLVideoElement).style.cursor = splitCursorVal;
+  }
+}
+
+function attachRemoteKeyboardAndFocusHandlers(targetWin: Window): void {
+  const isTextInputFocused = () => {
+    const activeEl = targetWin.document.activeElement as HTMLInputElement | null;
+    const tag = (activeEl?.tagName || '').toUpperCase();
+    return tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && activeEl?.type !== 'checkbox');
+  };
+  targetWin.addEventListener('focus', () => {
+    void syncLocalClipboardTextToRemote();
+    void syncLocalClipboardFilesToRemote();
+  });
+  targetWin.addEventListener('keydown', async (e) => {
+    if (isTextInputFocused()) return;
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    e.preventDefault();
+    if (targetWin === window && (e.ctrlKey && e.altKey) && (e.code === 'ArrowLeft' || e.code === 'ArrowRight') && remoteDisplays.length > 1) {
+      if (e.repeat) return;
+      const curIdx = Math.max(0, remoteDisplays.findIndex((d) => d.id === activeDisplaySrcId));
+      const nextIdx = (curIdx + (e.code === 'ArrowRight' ? 1 : -1) + remoteDisplays.length) % remoteDisplays.length;
+      const nextDisp = remoteDisplays[nextIdx];
+      if (nextDisp) {
+        if (splitScreenMode) {
+          splitScreenMode = false;
+          sendSessionCommand({ type: 'multi-stream-mode', enabled: false });
+          renderSplitTiles();
+        }
+        activeDisplaySrcId = nextDisp.id;
+        $<HTMLSelectElement>('tbDisplaySelect').value = nextDisp.id;
+        sendSessionCommand({ type: 'switch-display', displayId: nextDisp.id });
+        renderDisplayBar();
+        showToast(`已切换至 ${nextDisp.name}`, 'info');
+      }
+      return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') {
+      if (e.repeat) return;
+      const sentFiles = await pasteClipboardFilesOrText();
+      if (sentFiles) return;
+      const text = await window.remoteApi.readClipboard();
+      if (text) {
+        dispatchClipboardText(text);
+      }
+      sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
+      sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
+      sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
+      sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
+      return;
+    }
+    sendControl({ type: 'key-down', code: e.code, key: e.key });
+  });
+  targetWin.addEventListener('blur', () => {
+    if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+      for (const code of ['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight']) {
+        nativeWs.send(JSON.stringify({ type: 'key-up', code }));
+      }
+    }
+  });
+  targetWin.addEventListener('keyup', (e) => {
+    if (isTextInputFocused()) return;
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    e.preventDefault();
+    sendControl({ type: 'key-up', code: e.code, key: e.key });
+  });
+}
+
+function sendSurfacePointerEvent(
+  type: 'mouse-move' | 'mouse-down' | 'mouse-up',
+  displayIdx: number,
+  displayId: string | undefined,
+  xNorm: number,
+  yNorm: number,
+  button?: 'left' | 'right' | 'middle'
+): void {
+  if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+  if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+    nativeWs.send(JSON.stringify(button ? { type, display_idx: displayIdx, button, xNorm, yNorm } : { type, display_idx: displayIdx, xNorm, yNorm }));
+    return;
+  }
+  const payload = button
+    ? { type, button, xNorm, yNorm, ...(displayId ? { displayId } : {}) }
+    : { type, xNorm, yNorm, ...(displayId ? { displayId } : {}) };
+  if (type === 'mouse-move' && mouseChannel && mouseChannel.readyState === 'open') {
+    mouseChannel.send(JSON.stringify(payload));
+  } else if (controlChannel && controlChannel.readyState === 'open') {
+    controlChannel.send(JSON.stringify(payload));
   }
 }
 
 function bindVideoSurfaceEvents(videoEl: HTMLVideoElement, getSysDisplayId: () => string | undefined): void {
   let lastMove = 0;
-  let lastNormX = -1;
-  let lastNormY = -1;
-  videoEl.style.cursor = $<HTMLInputElement>('tbEnableControl').checked ? 'none' : 'default';
+  const controlOn = $<HTMLInputElement>('tbEnableControl').checked;
+  const isSplitTile = Boolean(videoEl.closest('#splitStage'));
+  videoEl.style.cursor = controlOn ? (isSplitTile ? 'none' : currentRemoteCursorShape) : 'default';
+  const resolveDisplayIdx = (displayId?: string) => {
+    if (!displayId) return getActiveNativeDisplayIdx();
+    const idx = remoteDisplays.findIndex((d) => (d.displayId || d.id) === displayId || d.id === displayId);
+    return idx >= 0 ? idx : 0;
+  };
   videoEl.addEventListener('mousemove', (e) => {
     if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     const now = performance.now();
     if (now - lastMove < 8) return;
     const c = getNormalizedCoordsForVideo(videoEl, e);
     if (!c) return;
-    if (Math.abs(c.xNorm - lastNormX) < 0.0001 && Math.abs(c.yNorm - lastNormY) < 0.0001) return;
     lastMove = now;
-    lastNormX = c.xNorm;
-    lastNormY = c.yNorm;
     const displayId = getSysDisplayId();
-    const payload = JSON.stringify({ type: 'mouse-move', ...c, ...(displayId ? { displayId } : {}) });
-    if (mouseChannel && mouseChannel.readyState === 'open') mouseChannel.send(payload);
-    else if (controlChannel && controlChannel.readyState === 'open') controlChannel.send(payload);
+    sendSurfacePointerEvent('mouse-move', resolveDisplayIdx(displayId), displayId, c.xNorm, c.yNorm);
   });
   videoEl.addEventListener('mouseenter', () => {
     void syncLocalClipboardFilesToRemote();
   });
   videoEl.addEventListener('mousedown', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     videoEl.focus();
     const c = getNormalizedCoordsForVideo(videoEl, e);
     if (!c) return;
@@ -588,77 +912,50 @@ function bindVideoSurfaceEvents(videoEl: HTMLVideoElement, getSysDisplayId: () =
       void syncLocalClipboardFilesToRemote();
     }
     const displayId = getSysDisplayId();
-    sendControl({ type: 'mouse-down', button: btn, ...c, ...(displayId ? { displayId } : {}) });
+    sendSurfacePointerEvent('mouse-down', resolveDisplayIdx(displayId), displayId, c.xNorm, c.yNorm, btn);
   });
   videoEl.addEventListener('mouseup', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     const c = getNormalizedCoordsForVideo(videoEl, e);
     if (!c) return;
     const btn = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
     const displayId = getSysDisplayId();
-    sendControl({ type: 'mouse-up', button: btn, ...c, ...(displayId ? { displayId } : {}) });
+    sendSurfacePointerEvent('mouse-up', resolveDisplayIdx(displayId), displayId, c.xNorm, c.yNorm, btn);
   });
   videoEl.addEventListener('contextmenu', (e) => e.preventDefault());
   videoEl.addEventListener('wheel', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     e.preventDefault();
     const displayId = getSysDisplayId();
-    sendControl({ type: 'mouse-wheel', deltaX: e.deltaX, deltaY: e.deltaY, ...(displayId ? { displayId } : {}) });
-  });
-}
-
-function openDisplayPopoutWindow(disp: { id: string; displayId?: string; name: string; res: string }): void {
-  const sysId = disp.displayId || disp.id;
-  const existing = popoutWindows.get(sysId);
-  if (existing && !existing.closed) {
-    existing.focus();
-    return;
-  }
-  const win = window.open('', `xfreedesk-disp-${sysId}`, 'width=1200,height=740');
-  if (!win) {
-    showToast('无法打开独立窗口，请检查弹窗拦截设置', 'error');
-    return;
-  }
-  win.document.title = `${config?.hostName || '远程设备'} - ${disp.name} (${disp.res})`;
-  win.document.body.style.cssText = 'margin:0;background:#000;overflow:hidden;display:flex;flex-direction:column;height:100vh;font-family:system-ui,sans-serif;';
-  win.document.body.innerHTML = `
-    <div style="padding:6px 12px;background:#141820;color:#e2e8f0;font-size:12px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.08);">
-      <span>${disp.name} · ${disp.res}</span>
-      <span style="color:#34c759;">独立窗口控制中</span>
-    </div>
-    <video id="popVideo" autoplay playsinline muted tabindex="0" style="width:100%;flex:1;min-height:0;object-fit:contain;background:#000;outline:none;"></video>
-  `;
-  const v = win.document.getElementById('popVideo') as HTMLVideoElement;
-  const stream = sysDisplayStreams.get(sysId);
-  if (stream) {
-    v.srcObject = stream;
-    v.play().catch(() => {});
-  }
-  bindVideoSurfaceEvents(v, () => sysId);
-  win.addEventListener('keydown', (e) => {
-    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
-    e.preventDefault();
-    sendControl({ type: 'key-down', code: e.code, key: e.key });
-  });
-  win.addEventListener('keyup', (e) => {
-    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
-    e.preventDefault();
-    sendControl({ type: 'key-up', code: e.code, key: e.key });
-  });
-  win.addEventListener('beforeunload', () => {
-    popoutWindows.delete(sysId);
-  });
-  popoutWindows.set(sysId, win);
+    if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+      nativeWs.send(JSON.stringify({ type: 'mouse-wheel', deltaY: e.deltaY }));
+    } else if (controlChannel && controlChannel.readyState === 'open') {
+      controlChannel.send(JSON.stringify({ type: 'mouse-wheel', deltaX: e.deltaX, deltaY: e.deltaY, ...(displayId ? { displayId } : {}) }));
+    }
+  }, { passive: false });
 }
 
 function renderSplitTiles(): void {
   const splitEl = $('splitStage');
   const mainVideo = $<HTMLVideoElement>('remoteVideo');
+  const nativeCanvas = $<HTMLCanvasElement>('nativeCanvas');
+  const nativeActive = Boolean(nativeWs && nativeWs.readyState === WebSocket.OPEN);
+
   if (!splitScreenMode || remoteDisplays.length <= 1) {
     splitEl.classList.add('hidden');
-    mainVideo.classList.remove('hidden');
+    splitEl.innerHTML = '';
     $('btnSplitScreen').classList.remove('active');
+    if (nativeActive) {
+      mainVideo.classList.add('hidden');
+      nativeCanvas.classList.remove('hidden');
+    } else {
+      nativeCanvas.classList.add('hidden');
+      mainVideo.classList.remove('hidden');
+    }
     return;
   }
   mainVideo.classList.add('hidden');
+  nativeCanvas.classList.add('hidden');
   splitEl.classList.remove('hidden');
   $('btnSplitScreen').classList.add('active');
   splitEl.innerHTML = '';
@@ -669,18 +966,22 @@ function renderSplitTiles(): void {
     tile.innerHTML = `
       <div class="split-tile-head">
         <span>${disp.name} (${disp.res})</span>
-        <button type="button" class="split-tile-pop">独立窗口</button>
       </div>
       <video autoplay playsinline muted tabindex="0"></video>
+      <div class="split-tile-loading">正在建立画面...</div>
     `;
     const v = tile.querySelector('video') as HTMLVideoElement;
+    const loadingEl = tile.querySelector('.split-tile-loading') as HTMLElement;
+    const hideTileMask = () => loadingEl.classList.add('hidden');
+    v.addEventListener('loadeddata', hideTileMask);
+    v.addEventListener('playing', hideTileMask);
     const st = sysDisplayStreams.get(sysId);
     if (st) {
       v.srcObject = st;
       v.play().catch(() => {});
+      if (v.readyState >= 2) hideTileMask();
     }
     bindVideoSurfaceEvents(v, () => sysId);
-    (tile.querySelector('.split-tile-pop') as HTMLButtonElement).onclick = () => openDisplayPopoutWindow(disp);
     splitEl.appendChild(tile);
   }
 }
@@ -688,18 +989,105 @@ function renderSplitTiles(): void {
 function renderDisplayBar(): void {
   const bar = $('displayBar');
   const tabs = $('displayTabs');
+  const splitBtn = document.getElementById('btnSplitScreen');
+  const visibleDisplays = remoteDisplays.filter((d) => !detachedDisplayIds.has(d.displayId || d.id));
   if (remoteDisplays.length <= 1) {
     bar.classList.add('hidden');
+    splitBtn?.classList.add('hidden');
     return;
   }
   bar.classList.remove('hidden');
+  splitBtn?.classList.remove('hidden');
   tabs.innerHTML = '';
-  for (const disp of remoteDisplays) {
+  for (const disp of visibleDisplays) {
+    const dispIdx = Math.max(0, remoteDisplays.findIndex((d) => d.id === disp.id));
+    const sysId = disp.displayId || disp.id;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `display-tab ${!splitScreenMode && activeDisplaySrcId === disp.id ? 'active' : ''}`;
     btn.textContent = `${disp.name} (${disp.res})`;
+    btn.title = '点击切换屏幕，或向下拖出标签栏拆分为独立窗口';
+
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let draggedOut = false;
+    let suppressNextClick = false;
+    let ghostEl: HTMLDivElement | null = null;
+
+    const cleanupDrag = () => {
+      if (ghostEl) {
+        ghostEl.remove();
+        ghostEl = null;
+      }
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+
+    const onPointerMove = (pe: PointerEvent) => {
+      const dx = pe.clientX - dragStartX;
+      const dy = pe.clientY - dragStartY;
+      if (!draggedOut && (dy > 26 || Math.abs(dx) > 48 && Math.abs(dy) > 16)) {
+        draggedOut = true;
+        suppressNextClick = true;
+        ghostEl = document.createElement('div');
+        ghostEl.textContent = `拖出独立窗口: ${disp.name}`;
+        ghostEl.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;padding:5px 10px;border-radius:8px;background:#007aff;color:#fff;font-size:12px;font-weight:600;box-shadow:0 8px 20px rgba(0,122,255,0.35);';
+        document.body.appendChild(ghostEl);
+      }
+      if (ghostEl) {
+        ghostEl.style.left = `${pe.clientX + 10}px`;
+        ghostEl.style.top = `${pe.clientY + 10}px`;
+      }
+    };
+
+    const onPointerUp = (pe: PointerEvent) => {
+      const wasDragged = draggedOut;
+      cleanupDrag();
+      if (!wasDragged) return;
+      if (visibleDisplays.length <= 1) {
+        showToast('至少保留一个主窗口屏幕', 'info');
+        return;
+      }
+      if (!currentNativeWsPort) {
+        showToast('原生通道尚未就绪，暂不支持拖拽拆窗', 'info');
+        return;
+      }
+      detachedDisplayIds.add(sysId);
+      if (activeDisplaySrcId === disp.id) {
+        const fallback = visibleDisplays.find((d) => d.id !== disp.id);
+        if (fallback) {
+          activeDisplaySrcId = fallback.id;
+          $<HTMLSelectElement>('tbDisplaySelect').value = fallback.id;
+          sendSessionCommand({ type: 'switch-display', displayId: fallback.id });
+        }
+      }
+      renderDisplayBar();
+      void window.remoteApi.openDetachedDisplayWindow({
+        displayId: sysId,
+        displayIndex: dispIdx,
+        name: disp.name,
+        res: disp.res,
+        hostName: config?.hostName || '远程设备',
+        wsPort: currentNativeWsPort,
+        screenX: pe.screenX,
+        screenY: pe.screenY,
+      });
+    };
+
+    btn.addEventListener('pointerdown', (pe) => {
+      if (pe.button !== 0 || visibleDisplays.length <= 1) return;
+      dragStartX = pe.clientX;
+      dragStartY = pe.clientY;
+      draggedOut = false;
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+    });
+
     btn.onclick = () => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
       if (splitScreenMode) {
         splitScreenMode = false;
         sendSessionCommand({ type: 'multi-stream-mode', enabled: false });
@@ -733,7 +1121,7 @@ async function handleOffer(sdp: string): Promise<void> {
         ev.channel.onmessage = (m) => {
           const msg = JSON.parse(m.data);
           if (msg.type === 'cursor-shape') {
-            applyViewerCursorMode();
+            applyViewerCursorMode(msg.shape || 'default');
           } else if (msg.type === 'privacy-screen-state') {
             syncPrivacyButtonUi(Boolean(msg.enabled));
           } else if (msg.type === 'display-streams' && Array.isArray(msg.map)) {
@@ -743,16 +1131,13 @@ async function handleOffer(sdp: string): Promise<void> {
                 streamToSysDisplayId.set(item.streamId, item.displayId);
               }
             }
-            if (viewerPc) {
-              for (const r of viewerPc.getReceivers()) {
-                if (r.track?.kind === 'video') {
-                  for (const [sid, did] of streamToSysDisplayId.entries()) {
-                    const matched = sysDisplayStreams.get(sid);
-                    if (matched) sysDisplayStreams.set(did, matched);
-                  }
-                }
+            for (const [sid, did] of streamToSysDisplayId.entries()) {
+              const matched = sysDisplayStreams.get(sid);
+              if (matched) {
+                sysDisplayStreams.set(did, matched);
               }
             }
+            if (splitScreenMode) renderSplitTiles();
           } else if (msg.type === 'displays-info') {
             remoteDisplays = Array.isArray(msg.displays) ? msg.displays : [];
             activeDisplaySrcId = msg.activeId || '';
@@ -803,11 +1188,6 @@ async function handleOffer(sdp: string): Promise<void> {
       const mappedSysId = streamToSysDisplayId.get(stream.id);
       if (mappedSysId) {
         sysDisplayStreams.set(mappedSysId, stream);
-        const pop = popoutWindows.get(mappedSysId);
-        if (pop && !pop.closed) {
-          const pv = pop.document.getElementById('popVideo') as HTMLVideoElement | null;
-          if (pv) { pv.srcObject = stream; pv.play().catch(() => {}); }
-        }
       } else {
         sysDisplayStreams.set(stream.id, stream);
         const activeDisp = remoteDisplays.find((d) => d.id === activeDisplaySrcId);
@@ -817,7 +1197,8 @@ async function handleOffer(sdp: string): Promise<void> {
       }
 
       const video = $<HTMLVideoElement>('remoteVideo');
-      if (!video.srcObject || !splitScreenMode) {
+      const nativeActive = Boolean(nativeWs && nativeWs.readyState === WebSocket.OPEN);
+      if (!nativeActive && (!video.srcObject || !splitScreenMode)) {
         if (!mappedSysId || mappedSysId === (remoteDisplays.find((d) => d.id === activeDisplaySrcId)?.displayId || mappedSysId)) {
           video.srcObject = stream;
           video.muted = !$<HTMLInputElement>('tbAudioToggle').checked;
@@ -831,12 +1212,6 @@ async function handleOffer(sdp: string): Promise<void> {
         }
       }
       if (splitScreenMode) renderSplitTiles();
-      if (multiWindowPending) {
-        multiWindowPending = false;
-        for (const d of remoteDisplays) {
-          if (d.id !== activeDisplaySrcId) openDisplayPopoutWindow(d);
-        }
-      }
     };
 
     viewerPc.onconnectionstatechange = () => {
@@ -886,14 +1261,16 @@ async function handleOffer(sdp: string): Promise<void> {
 
 function startSessionTimers(): void {
   if (sessionStartMs === 0) sessionStartMs = Date.now();
-  if (durationTimer) clearInterval(durationTimer);
-  durationTimer = window.setInterval(() => {
-    const sec = Math.floor((Date.now() - sessionStartMs) / 1000);
+  const updateDuration = () => {
+    const sec = Math.max(0, Math.floor((Date.now() - sessionStartMs) / 1000));
     const h = String(Math.floor(sec / 3600)).padStart(2, '0');
     const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
     const s = String(sec % 60).padStart(2, '0');
     $('sessDuration').textContent = `${h}:${m}:${s}`;
-  }, 1000);
+  };
+  updateDuration();
+  if (durationTimer) clearInterval(durationTimer);
+  durationTimer = window.setInterval(updateDuration, 1000);
 
   if (statsTimer) clearInterval(statsTimer);
   lastBytes = 0;
@@ -909,6 +1286,13 @@ function startSessionTimers(): void {
     let fps = '-';
     let mbps = '-';
     let rtt = '-';
+    let linkMode = '';
+    const candTypes = new Map<string, string>();
+    stats.forEach((r) => {
+      if ((r.type === 'local-candidate' || r.type === 'remote-candidate') && r.id && r.candidateType) {
+        candTypes.set(r.id, r.candidateType);
+      }
+    });
     stats.forEach((r) => {
       if (r.type === 'inbound-rtp' && r.kind === 'video') {
         if (r.frameWidth && r.frameHeight) res = `${r.frameWidth}×${r.frameHeight}`;
@@ -920,15 +1304,87 @@ function startSessionTimers(): void {
         lastBytes = r.bytesReceived || 0;
         lastTs = r.timestamp;
       }
-      if (r.type === 'candidate-pair' && r.nominated && r.currentRoundTripTime !== undefined) {
-        rtt = `${Math.round(r.currentRoundTripTime * 1000)}`;
+      if (r.type === 'candidate-pair' && r.nominated) {
+        if (r.currentRoundTripTime !== undefined) {
+          rtt = `${Math.round(r.currentRoundTripTime * 1000)}`;
+        }
+        const lt = candTypes.get(r.localCandidateId || '');
+        const rt = candTypes.get(r.remoteCandidateId || '');
+        if (lt === 'relay' || rt === 'relay') linkMode = '中继';
+        else if (lt || rt) linkMode = 'P2P直连';
       }
     });
-    $('sessRtt').innerHTML = `<i data-lucide="zap" class="ico-xs"></i> ${rtt} ms`;
-    $('sessFps').innerHTML = `<i data-lucide="activity" class="ico-xs"></i> ${fps} fps`;
+    if (nativeWs) return;
+    $('sessRttVal').textContent = `${rtt} ms`;
+    $('sessFpsVal').textContent = `${fps} fps`;
     $('sessRes').textContent = `${res} · ${mbps} Mbps`;
-    (window as any).lucide?.createIcons();
+    const rttNum = Number(rtt);
+    const bwBps = Number(mbps) * 1_000_000;
+    updateNetworkDetailsPanel({
+      rttMs: Number.isFinite(rttNum) ? rttNum : 0,
+      frameDelayMs: Number.isFinite(rttNum) ? Math.max(1, Math.round(rttNum / 2 + 12)) : 0,
+      fps: fps === '-' ? 0 : Number(fps) || 0,
+      bandwidthBps: Number.isFinite(bwBps) ? bwBps : 0,
+      lossPct: 0,
+      hostIp: '-',
+      viewerIp: '-',
+      codecLabel: '软编/硬解',
+      encodeMode: 'VP9/H264',
+      captureMode: 'WebRTC',
+    });
   }, 1000);
+}
+
+function formatBandwidth(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return '0.0 Kbps';
+  if (bps < 1_000_000) return `${(bps / 1000).toFixed(1)} Kbps`;
+  return `${(bps / 1_000_000).toFixed(1)} Mbps`;
+}
+
+function updateNetworkDetailsPanel(data: {
+  rttMs: number;
+  frameDelayMs: number;
+  fps: number;
+  bandwidthBps: number;
+  lossPct: number;
+  hostIp: string;
+  viewerIp: string;
+  codecLabel: string;
+  encodeMode: string;
+  captureMode: string;
+}): void {
+  const levelClass = data.rttMs <= 50 ? 'net-good' : data.rttMs <= 120 ? 'net-warn' : 'net-poor';
+  const pill = document.getElementById('btnNetDetails');
+  const bars = document.getElementById('ndSignalBars');
+  if (pill) {
+    pill.classList.remove('net-good', 'net-warn', 'net-poor');
+    pill.classList.add(levelClass);
+  }
+  if (bars) {
+    bars.setAttribute('class', `net-bars ${levelClass}`);
+  }
+  const setTxt = (id: string, val: string) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setTxt('ndRtt', `${data.rttMs} ms`);
+  setTxt('ndFrameDelay', `${data.frameDelayMs} ms`);
+  setTxt('ndFps', `${data.fps}`);
+  setTxt('ndBandwidth', formatBandwidth(data.bandwidthBps));
+  setTxt('ndLoss', `${data.lossPct.toFixed(1)}%`);
+  setTxt('ndHostIp', data.hostIp || '-');
+  setTxt('ndViewerIp', data.viewerIp || '-');
+  const ver = config?.hostVersion
+    ? `v${config.hostVersion}`
+    : config?.viewerVersion
+      ? `v${config.viewerVersion}`
+      : '-';
+  const osName = config?.hostOs || (config?.hostPlatform === 'darwin' ? 'macOS' : config?.hostPlatform === 'win32' ? 'Windows' : '-');
+  setTxt('ndClientVer', ver);
+  setTxt('ndClientOs', osName);
+  setTxt('ndCodec', data.codecLabel);
+  setTxt('ndEncodeMode', data.encodeMode);
+  setTxt('ndCaptureMode', data.captureMode);
 }
 
 function endSessionAndClose(): void {
@@ -951,10 +1407,8 @@ function endSessionAndClose(): void {
       });
     }
   }
-  for (const w of popoutWindows.values()) {
-    try { if (!w.closed) w.close(); } catch { /* ignore */ }
-  }
-  popoutWindows.clear();
+  if (nativeWs) { try { nativeWs.close(); } catch { /* ignore */ } nativeWs = null; }
+  if (nativeDecoder) { try { nativeDecoder.close(); } catch { /* ignore */ } nativeDecoder = null; }
   if (controlChannel) { controlChannel.close(); controlChannel = null; }
   if (mouseChannel) { mouseChannel.close(); mouseChannel = null; }
   if (fileChannel) { fileChannel.close(); fileChannel = null; }
@@ -1003,7 +1457,31 @@ function bindEvents(): void {
   }
 
   $('tbToggleToolbar').onclick = () => $('sessionToolbarDrawer').classList.toggle('hidden');
-  $('tbBackToWorkspace').onclick = () => window.remoteApi.focusMainWindow();
+  const netBtn = document.getElementById('btnNetDetails');
+  const netPop = document.getElementById('netDetailsPopover');
+  if (netBtn && netPop) {
+    netBtn.onclick = (e) => {
+      e.stopPropagation();
+      const willShow = netPop.classList.contains('hidden');
+      netPop.classList.toggle('hidden', !willShow);
+      netBtn.classList.toggle('active', willShow);
+    };
+    netPop.onclick = (e) => e.stopPropagation();
+    document.addEventListener('click', () => {
+      if (!netPop.classList.contains('hidden')) {
+        netPop.classList.add('hidden');
+        netBtn.classList.remove('active');
+      }
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !netPop.classList.contains('hidden')) {
+        netPop.classList.add('hidden');
+        netBtn.classList.remove('active');
+      }
+    });
+  }
+  const backWorkspaceBtn = document.getElementById('tbBackToWorkspace');
+  if (backWorkspaceBtn) backWorkspaceBtn.onclick = () => window.remoteApi.focusMainWindow();
   $('tbDisconnect').onclick = () => endSessionAndClose();
 
   $<HTMLInputElement>('tbEnableControl').onchange = (e) => {
@@ -1015,13 +1493,22 @@ function bindEvents(): void {
     $('stageContainer').classList.toggle('pixel-mode', checked);
     $('stageContainer').classList.toggle('fit-mode', !checked);
     const v = $<HTMLVideoElement>('remoteVideo');
-    if (checked && v.videoWidth > 0) {
+    const c = $<HTMLCanvasElement>('nativeCanvas');
+    if (checked) {
       const dpr = window.devicePixelRatio || 1;
-      v.style.width = `${Math.round(v.videoWidth / dpr)}px`;
-      v.style.height = `${Math.round(v.videoHeight / dpr)}px`;
+      if (v.videoWidth > 0) {
+        v.style.width = `${Math.round(v.videoWidth / dpr)}px`;
+        v.style.height = `${Math.round(v.videoHeight / dpr)}px`;
+      }
+      if (c.width > 0) {
+        c.style.width = `${Math.round(c.width / dpr)}px`;
+        c.style.height = `${Math.round(c.height / dpr)}px`;
+      }
     } else {
       v.style.width = '';
       v.style.height = '';
+      c.style.width = '';
+      c.style.height = '';
     }
   };
   $<HTMLInputElement>('tbAudioToggle').onchange = (e) => {
@@ -1048,21 +1535,11 @@ function bindEvents(): void {
     renderDisplayBar();
     renderSplitTiles();
   };
-  $('btnMultiWindow').onclick = () => {
-    if (remoteDisplays.length <= 1) return;
-    const hasAll = remoteDisplays.every((d) => sysDisplayStreams.has(d.displayId || d.id));
-    if (!hasAll) {
-      multiWindowPending = true;
-      sendSessionCommand({ type: 'multi-stream-mode', enabled: true });
-      showToast('正在开启扩展屏独立窗口...', 'info');
-      return;
-    }
-    for (const d of remoteDisplays) {
-      if (d.id !== activeDisplaySrcId) openDisplayPopoutWindow(d);
-    }
-  };
   $<HTMLSelectElement>('tbQualitySelect').onchange = (e) => {
-    sendSessionCommand({ type: 'quality-change', preset: (e.target as HTMLSelectElement).value as QualityPresetId });
+    const preset = (e.target as HTMLSelectElement).value as QualityPresetId;
+    sendSessionCommand({ type: 'quality-change', preset });
+    const q = NATIVE_QUALITY_MAP[preset];
+    if (q) showToast(`已切换画质：${q.label}`, 'info');
   };
   $('tbPrivacyScreen').onclick = () => {
     const next = !privacyActive;
@@ -1070,19 +1547,25 @@ function bindEvents(): void {
     sendSessionCommand({ type: 'privacy-screen-toggle', enabled: next });
     showToast(next ? '已为远端开启隐私屏保护' : '已关闭远端隐私屏保护', 'info');
   };
-  $('tbSyncClipboard').onclick = async () => {
-    const text = await window.remoteApi.readClipboard();
-    if (text) {
-      sendControl({ type: 'clipboard-sync', text });
-      showToast('已同步剪贴板文本至远端', 'success');
-    } else {
-      showToast('本机剪贴板为空', 'info');
-    }
-  };
-  $('tbPasteFile').onclick = async () => {
-    const sent = await pasteClipboardFilesOrText();
-    if (!sent) showToast('剪贴板中未检测到已复制(Ctrl+C)的文件', 'info');
-  };
+  const syncClipBtn = document.getElementById('tbSyncClipboard');
+  if (syncClipBtn) {
+    syncClipBtn.onclick = async () => {
+      const text = await window.remoteApi.readClipboard();
+      if (text) {
+        dispatchClipboardText(text);
+        showToast('已同步剪贴板文本至远端', 'success');
+      } else {
+        showToast('本机剪贴板为空', 'info');
+      }
+    };
+  }
+  const pasteFileBtn = document.getElementById('tbPasteFile');
+  if (pasteFileBtn) {
+    pasteFileBtn.onclick = async () => {
+      const sent = await pasteClipboardFilesOrText();
+      if (!sent) showToast('剪贴板中未检测到已复制(Ctrl+C)的文件', 'info');
+    };
+  }
   $('tbFileTransfer').onclick = () => $('fileDrawer').classList.toggle('hidden');
   $('btnCloseFileDrawer').onclick = () => $('fileDrawer').classList.add('hidden');
   const sendFileList = async (files: FileList | null) => {
@@ -1115,6 +1598,14 @@ function bindEvents(): void {
     await sendFileList(e.dataTransfer?.files || null);
   });
   $('tbScreenshot').onclick = () => {
+    const nc = $<HTMLCanvasElement>('nativeCanvas');
+    if (!nc.classList.contains('hidden') && nc.width > 0) {
+      const a = document.createElement('a');
+      a.href = nc.toDataURL('image/png');
+      a.download = `XFreeDesk_${Date.now()}.png`;
+      a.click();
+      return;
+    }
     const video = $<HTMLVideoElement>('remoteVideo');
     if (!video.videoWidth) return;
     const canvas = document.createElement('canvas');
@@ -1136,51 +1627,345 @@ function bindEvents(): void {
     const d = remoteDisplays.find((x) => x.id === activeDisplaySrcId);
     return d?.displayId || d?.id || undefined;
   });
-  window.addEventListener('focus', () => {
+  const clipWatchTimer = window.setInterval(() => {
+    if (document.hasFocus()) {
+      void syncLocalClipboardTextToRemote();
+    }
+  }, 300);
+  window.addEventListener('beforeunload', () => clearInterval(clipWatchTimer));
+  attachRemoteKeyboardAndFocusHandlers(window);
+}
+
+let nativeWs: WebSocket | null = null;
+let nativeDecoder: VideoDecoder | null = null;
+let nativeCanvasBound = false;
+let nativeVideoSize = { width: 0, height: 0 };
+let nativeFrameCounter = 0;
+let nativeByteCounter = 0;
+let nativeLastFrameTimestampUs = 0;
+
+function getNormalizedCanvasCoords(canvas: HTMLCanvasElement, e: MouseEvent): { xNorm: number; yNorm: number } | null {
+  const vw = canvas.width || nativeVideoSize.width;
+  const vh = canvas.height || nativeVideoSize.height;
+  if (!vw || !vh) return null;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const fitObj = getComputedStyle(canvas).objectFit;
+  let renderW = rect.width;
+  let renderH = rect.height;
+  let offsetX = 0;
+  let offsetY = 0;
+  if (fitObj === 'contain') {
+    const videoAspect = vw / vh;
+    const elemAspect = rect.width / rect.height;
+    if (elemAspect > videoAspect) {
+      renderW = rect.height * videoAspect;
+      offsetX = (rect.width - renderW) / 2;
+    } else {
+      renderH = rect.width / videoAspect;
+      offsetY = (rect.height - renderH) / 2;
+    }
+  }
+  const x = (e.clientX - rect.left - offsetX) / renderW;
+  const y = (e.clientY - rect.top - offsetY) / renderH;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  return { xNorm: x, yNorm: y };
+}
+
+function getActiveNativeDisplayIdx(): number {
+  const idx = remoteDisplays.findIndex((d) => d.id === activeDisplaySrcId);
+  return idx >= 0 ? idx : 0;
+}
+
+function bindNativeCanvasEvents(canvas: HTMLCanvasElement): void {
+  if (nativeCanvasBound) return;
+  nativeCanvasBound = true;
+  let lastMoveAt = 0;
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    if (!nativeWs || nativeWs.readyState !== WebSocket.OPEN) return;
+    const now = performance.now();
+    if (now - lastMoveAt < 8) return;
+    lastMoveAt = now;
+    const coords = getNormalizedCanvasCoords(canvas, e);
+    if (!coords) return;
+    nativeWs.send(JSON.stringify({
+      type: 'mouse-move',
+      display_idx: getActiveNativeDisplayIdx(),
+      xNorm: coords.xNorm,
+      yNorm: coords.yNorm,
+    }));
+  });
+
+  canvas.addEventListener('mouseenter', () => {
     void syncLocalClipboardFilesToRemote();
   });
-  window.addEventListener('keydown', async (e) => {
-    const activeEl = document.activeElement as HTMLInputElement | null;
-    const tag = (activeEl?.tagName || '').toUpperCase();
-    const isTextField = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && activeEl?.type !== 'checkbox');
-    if (isTextField) return;
+
+  canvas.addEventListener('mousedown', (e) => {
     if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    canvas.focus();
+    const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+    if (button === 'right') {
+      void syncLocalClipboardFilesToRemote();
+    }
+    if (!nativeWs || nativeWs.readyState !== WebSocket.OPEN) return;
+    const coords = getNormalizedCanvasCoords(canvas, e);
+    if (!coords) return;
+    nativeWs.send(JSON.stringify({
+      type: 'mouse-down',
+      display_idx: getActiveNativeDisplayIdx(),
+      button,
+      xNorm: coords.xNorm,
+      yNorm: coords.yNorm,
+    }));
+  });
+
+  canvas.addEventListener('mouseup', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    if (!nativeWs || nativeWs.readyState !== WebSocket.OPEN) return;
+    const coords = getNormalizedCanvasCoords(canvas, e);
+    if (!coords) return;
+    const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+    nativeWs.send(JSON.stringify({
+      type: 'mouse-up',
+      display_idx: getActiveNativeDisplayIdx(),
+      button,
+      xNorm: coords.xNorm,
+      yNorm: coords.yNorm,
+    }));
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
+    if (!nativeWs || nativeWs.readyState !== WebSocket.OPEN) return;
     e.preventDefault();
-    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') {
-      if (e.repeat) return;
-      const sentFiles = await pasteClipboardFilesOrText();
-      if (sentFiles) return;
-      const text = await window.remoteApi.readClipboard();
-      if (text) sendControl({ type: 'clipboard-sync', text });
-      sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
-      sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
-      sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
-      sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
+    nativeWs.send(JSON.stringify({ type: 'mouse-wheel', deltaY: e.deltaY }));
+  }, { passive: false });
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+async function startNativeViewer(wsPort: number): Promise<void> {
+  currentNativeWsPort = wsPort;
+  if (nativeWs) { try { nativeWs.close(); } catch { /* ignore */ } nativeWs = null; }
+  if (nativeDecoder) { try { nativeDecoder.close(); } catch { /* ignore */ } nativeDecoder = null; }
+
+  const canvas = $<HTMLCanvasElement>('nativeCanvas');
+  const video = $<HTMLVideoElement>('remoteVideo');
+  video.classList.add('hidden');
+  canvas.classList.remove('hidden');
+  bindNativeCanvasEvents(canvas);
+
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+  let selectedCodec = 'avc1.42C032';
+  for (const cand of ['avc1.42C033', 'avc1.42C032', 'avc1.42E02A', 'avc1.42002A', 'avc1.420028', 'avc1.4D002A']) {
+    try {
+      const sup = await VideoDecoder.isConfigSupported({
+        codec: cand,
+        hardwareAcceleration: 'prefer-hardware',
+        optimizeForLatency: true,
+      });
+      if (sup.supported) {
+        selectedCodec = cand;
+        break;
+      }
+    } catch {
+      // try next codec profile
+    }
+  }
+
+  let awaitingKey = true;
+  let configured = false;
+  let hwErrors = 0;
+  let nativeFirstFrameDone = false;
+  let lastDecodeMs = 2;
+
+  const ensureConfigured = () => {
+    if (!nativeDecoder || nativeDecoder.state === 'closed') {
+      nativeDecoder = new VideoDecoder({
+        output: (frame) => {
+          hwErrors = 0;
+          if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+            canvas.width = frame.displayWidth;
+            canvas.height = frame.displayHeight;
+            nativeVideoSize = { width: frame.displayWidth, height: frame.displayHeight };
+            if ($<HTMLInputElement>('tbPixelPerfect').checked) {
+              const dpr = window.devicePixelRatio || 1;
+              canvas.style.width = `${Math.round(frame.displayWidth / dpr)}px`;
+              canvas.style.height = `${Math.round(frame.displayHeight / dpr)}px`;
+            }
+          }
+          const tDraw = performance.now();
+          ctx?.drawImage(frame, 0, 0, canvas.width, canvas.height);
+          frame.close();
+          lastDecodeMs = Math.max(1, Math.round(performance.now() - tDraw + 2));
+          nativeFrameCounter += 1;
+          $('sessionLoadingMask').classList.add('hidden');
+          if (!nativeFirstFrameDone) {
+            nativeFirstFrameDone = true;
+            canvas.focus();
+            startSessionTimers();
+          }
+        },
+        error: () => {
+          hwErrors += 1;
+          awaitingKey = true;
+          if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+            nativeWs.send(JSON.stringify({ type: 'keyframe' }));
+          }
+        },
+      });
+      configured = false;
+    }
+    if (!configured || nativeDecoder.state === 'unconfigured') {
+      nativeDecoder.configure({
+        codec: selectedCodec,
+        hardwareAcceleration: hwErrors >= 2 ? 'no-preference' : 'prefer-hardware',
+        optimizeForLatency: true,
+      });
+      configured = true;
+    }
+  };
+
+  ensureConfigured();
+  const ws = new WebSocket(`ws://127.0.0.1:${wsPort}`);
+  ws.binaryType = 'arraybuffer';
+  nativeWs = ws;
+
+  ws.onopen = () => {
+    const preset = ($<HTMLSelectElement>('tbQualitySelect').value || config?.quality || 'native-ultra') as string;
+    const q = NATIVE_QUALITY_MAP[preset] || NATIVE_QUALITY_MAP['native-ultra'];
+    ws.send(JSON.stringify({ type: 'bitrate', kbps: q.kbps, fps: q.fps, scalePct: q.scalePct }));
+    ws.send(JSON.stringify({ type: 'keyframe' }));
+    void syncLocalClipboardFilesToRemote();
+    void syncLocalClipboardTextToRemote();
+  };
+
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === 'string') {
+      try {
+        const msg = JSON.parse(ev.data) as {
+          type?: string;
+          shape?: string;
+          rttMs?: number;
+          hostProcMs?: number;
+          lossPct?: number;
+          mode?: string;
+          hostIp?: string;
+          viewerIp?: string;
+          captureMode?: string;
+        };
+        if (msg.type === 'cursor') {
+          const shape = msg.shape || 'default';
+          const enabled = $<HTMLInputElement>('tbEnableControl').checked;
+          canvas.style.cursor = enabled ? shape : 'default';
+          $('stageContainer').style.cursor = enabled ? shape : 'default';
+        } else if (msg.type === 'stats') {
+          const fps = nativeFrameCounter;
+          const bps = nativeByteCounter * 8;
+          const mbps = bps / 1_000_000;
+          nativeFrameCounter = 0;
+          nativeByteCounter = 0;
+          const rtt = Number(msg.rttMs ?? 0);
+          const hostProc = Number(msg.hostProcMs ?? 0);
+          const lossPct = Number(msg.lossPct ?? 0);
+          const frameDelayMs = Math.max(1, Math.round(rtt / 2 + hostProc + lastDecodeMs));
+          const resStr = nativeVideoSize.width > 0 ? `${nativeVideoSize.width}×${nativeVideoSize.height}` : '-×-';
+          $('sessRttVal').textContent = `${rtt} ms`;
+          $('sessFpsVal').textContent = `${fps} fps`;
+          $('sessRes').textContent = `${resStr} · ${mbps.toFixed(1)} Mbps`;
+          applyAutoAdaptiveStep(rtt, lossPct);
+          updateNetworkDetailsPanel({
+            rttMs: rtt,
+            frameDelayMs,
+            fps,
+            bandwidthBps: bps,
+            lossPct,
+            hostIp: msg.hostIp || '-',
+            viewerIp: msg.viewerIp || '-',
+            codecLabel: hwErrors >= 2 ? '软编/软解' : '软编/硬解',
+            encodeMode: 'H264',
+            captureMode: msg.captureMode || 'DXGI',
+          });
+        }
+      } catch {
+        // ignore invalid json
+      }
       return;
     }
-    sendControl({ type: 'key-down', code: e.code, key: e.key });
-  });
-  window.addEventListener('keyup', (e) => {
-    const activeEl = document.activeElement as HTMLInputElement | null;
-    const tag = (activeEl?.tagName || '').toUpperCase();
-    const isTextField = tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && activeEl?.type !== 'checkbox');
-    if (isTextField) return;
-    if (!$<HTMLInputElement>('tbEnableControl').checked) return;
-    e.preventDefault();
-    sendControl({ type: 'key-up', code: e.code, key: e.key });
-  });
+
+    const buf = new Uint8Array(ev.data as ArrayBuffer);
+    if (buf.byteLength <= 9 || buf[0] !== 0x01) return;
+    const isKey = buf[1] !== 0;
+    const payload = buf.subarray(9);
+    nativeByteCounter += payload.byteLength;
+
+    if (awaitingKey && !isKey) return;
+    if (!isKey && nativeDecoder && nativeDecoder.decodeQueueSize > 8) {
+      awaitingKey = true;
+      ws.send(JSON.stringify({ type: 'keyframe' }));
+      return;
+    }
+    if (isKey) awaitingKey = false;
+
+    try {
+      ensureConfigured();
+      nativeLastFrameTimestampUs = Math.max(nativeLastFrameTimestampUs + 16667, Math.round(performance.now() * 1000));
+      nativeDecoder?.decode(new EncodedVideoChunk({
+        type: isKey ? 'key' : 'delta',
+        timestamp: nativeLastFrameTimestampUs,
+        data: payload,
+      }));
+    } catch {
+      awaitingKey = true;
+      ws.send(JSON.stringify({ type: 'keyframe' }));
+    }
+  };
 }
 
 window.remoteApi.onSessionSignal(async (msg) => {
   if (msg.type === 'session-init') {
     config = msg.config;
     if (config) {
+      sessionStartMs = 0;
+      nativeFrameCounter = 0;
+      nativeByteCounter = 0;
+      if (durationTimer) { clearInterval(durationTimer); durationTimer = null; }
+      $('sessDuration').textContent = '00:00:00';
       $('sessPartnerName').textContent = config.hostName || '远程设备';
       $('sessPartnerId').textContent = formatId(config.hostId);
       $<HTMLInputElement>('tbEnableControl').checked = !config.viewOnly;
       $('stageContainer').classList.toggle('control-active', !config.viewOnly);
       $<HTMLSelectElement>('tbQualitySelect').value = config.quality || 'native-ultra';
+      syncPrivacyButtonUi(Boolean(config.privacyScreenEnabled));
+      if (Array.isArray(config.displays) && config.displays.length > 0) {
+        remoteDisplays = config.displays;
+        activeDisplaySrcId = config.activeDisplayId || config.displays[0].id;
+        const sel = $<HTMLSelectElement>('tbDisplaySelect');
+        if (remoteDisplays.length > 1) {
+          sel.innerHTML = remoteDisplays.map((d) => `<option value="${d.id}">${d.name} (${d.res})</option>`).join('');
+          sel.value = activeDisplaySrcId;
+          sel.classList.remove('hidden');
+        } else {
+          sel.classList.add('hidden');
+        }
+        renderDisplayBar();
+      }
+      const nPort = Number((msg.config as { nativeWsPort?: number }).nativeWsPort || 0);
+      if (nPort > 0) {
+        void startNativeViewer(nPort);
+      }
     }
+    return;
+  }
+  if (msg.type === 'detached-display-closed' && typeof msg.displayId === 'string') {
+    detachedDisplayIds.delete(msg.displayId);
+    renderDisplayBar();
+    return;
+  }
+  if (msg.type === 'local-clipboard-files-changed') {
+    void syncLocalClipboardFilesToRemote();
     return;
   }
   if (msg.type === 'offer') {

@@ -1,4 +1,5 @@
 import * as crypto from 'crypto';
+import * as dgram from 'dgram';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as os from 'os';
@@ -889,7 +890,54 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
       // ignore
     }
 
-    const wss = new WebSocketServer({ server: httpServer });
+    const wss = new WebSocketServer({ server: httpServer, maxPayload: 16 * 1024 * 1024 });
+    const relayRooms = new Map<string, { host?: WebSocket; viewer?: WebSocket }>();
+
+    // Optional native UDP hole-punch & encrypted relay on port + 1 (when ECS firewall opens it)
+    const udpPeers = new Map<string, { host?: { address: string; port: number; ts: number }; viewer?: { address: string; port: number; ts: number } }>();
+    let udpRelay: dgram.Socket | null = null;
+    try {
+      udpRelay = dgram.createSocket('udp4');
+      udpRelay.on('error', () => { /* ignore if UDP port unavailable */ });
+      udpRelay.on('message', (msg, rinfo) => {
+        if (msg.length < 20 || msg[0] !== 0x58 || msg[1] !== 0x46) return;
+        const ptype = msg[2];
+        const sid = msg.subarray(4, 20).toString('hex');
+        let room = udpPeers.get(sid);
+        if (!room) {
+          room = {};
+          udpPeers.set(sid, room);
+        }
+        if (ptype === 0x01 && msg.length >= 21) {
+          const role = msg[20] === 1 ? 'host' : 'viewer';
+          room[role] = { address: rinfo.address, port: rinfo.port, ts: Date.now() };
+          const partner = role === 'host' ? room.viewer : room.host;
+          const ipParts = rinfo.address.split('.').map((n) => parseInt(n, 10) || 0);
+          const reply = Buffer.alloc(32);
+          reply[0] = 0x58; reply[1] = 0x46; reply[2] = 0x02;
+          msg.copy(reply, 4, 4, 20);
+          reply[20] = ipParts[0] || 0; reply[21] = ipParts[1] || 0; reply[22] = ipParts[2] || 0; reply[23] = ipParts[3] || 0;
+          reply.writeUInt16BE(rinfo.port, 24);
+          if (partner) {
+            const pParts = partner.address.split('.').map((n) => parseInt(n, 10) || 0);
+            reply[26] = pParts[0] || 0; reply[27] = pParts[1] || 0; reply[28] = pParts[2] || 0; reply[29] = pParts[3] || 0;
+            reply.writeUInt16BE(partner.port, 30);
+          }
+          udpRelay?.send(reply, rinfo.port, rinfo.address);
+          return;
+        }
+        if (ptype === 0x10) {
+          const isHost = room.host && room.host.address === rinfo.address && room.host.port === rinfo.port;
+          const target = isHost ? room.viewer : room.host;
+          if (target) {
+            udpRelay?.send(msg, target.port, target.address);
+          }
+        }
+      });
+      udpRelay.bind(port + 1, '0.0.0.0');
+    } catch {
+      udpRelay = null;
+    }
     const updateWatchTimer = setInterval(() => {
       try {
         const ymlPath = path.join(updatesDir, 'latest.yml');
@@ -922,6 +970,7 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
         dbMode: db.mode,
         close: async () => {
           clearInterval(updateWatchTimer);
+          try { udpRelay?.close(); } catch { /* ignore */ }
           await new Promise<void>((res) => wss.close(() => httpServer.close(() => res())));
           await db.close();
         },
@@ -929,6 +978,31 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
     });
 
     wss.on('connection', (ws, req) => {
+      const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+      if (reqUrl.pathname === '/relay') {
+        try { (req.socket as any).setNoDelay?.(true); } catch { /* ignore */ }
+        const sid = (reqUrl.searchParams.get('sid') || '').trim();
+        const role = reqUrl.searchParams.get('role') === 'host' ? 'host' : 'viewer';
+        if (!sid) { ws.close(); return; }
+        let room = relayRooms.get(sid);
+        if (!room) { room = {}; relayRooms.set(sid, room); }
+        room[role] = ws;
+        ws.on('message', (data, isBinary) => {
+          const partner = role === 'host' ? room?.viewer : room?.host;
+          if (partner && partner.readyState === WebSocket.OPEN) {
+            partner.send(data, { binary: isBinary });
+          }
+        });
+        ws.on('close', () => {
+          const r = relayRooms.get(sid);
+          if (r && r[role] === ws) {
+            delete r[role];
+            if (!r.host && !r.viewer) relayRooms.delete(sid);
+          }
+        });
+        return;
+      }
+
       let currentDeviceId: string | null = null;
       const peerIp = getClientIp(req);
 
@@ -999,7 +1073,8 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
           msg.type === 'offer' ||
           msg.type === 'answer' ||
           msg.type === 'ice-candidate' ||
-          msg.type === 'disconnect-peer'
+          msg.type === 'disconnect-peer' ||
+          msg.type === 'native-signal'
         ) {
           const targetId = normalizeId(msg.targetDeviceId);
           const targetPeer = peers.get(targetId);

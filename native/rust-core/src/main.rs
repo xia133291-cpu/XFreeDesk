@@ -300,7 +300,7 @@ async fn main() {
             "--stun" => stun_addr = args[i + 1].parse().ok(),
             "--display" => display_index = args[i + 1].parse().unwrap_or(0),
             "--fps" => max_fps = args[i + 1].parse().unwrap_or(60).clamp(15, 144),
-            "--bitrate" => bitrate_kbps = args[i + 1].parse().unwrap_or(14000).clamp(1000, 80000),
+            "--bitrate" => bitrate_kbps = args[i + 1].parse().unwrap_or(50000).clamp(1000, 100000),
             "--local-ws" => local_ws_port = args[i + 1].parse().unwrap_or(0),
             _ => {}
         }
@@ -602,7 +602,7 @@ async fn main() {
                         force_idr_rx.store(true, Ordering::Relaxed);
                     }
                     x if x == InnerMsgType::BitrateHint as u8 && body.len() >= 4 => {
-                        let kbps = u32::from_le_bytes([body[0], body[1], body[2], body[3]]).clamp(800, 60000);
+                        let kbps = u32::from_le_bytes([body[0], body[1], body[2], body[3]]).clamp(800, 100000);
                         let fps = if body.len() >= 5 { (body[4] as u32).clamp(15, 144) } else { 60 };
                         let scale = if body.len() >= 6 { (body[5] as u32).clamp(40, 100) } else { 100 };
                         target_br_rx.store(kbps, Ordering::Relaxed);
@@ -949,7 +949,7 @@ async fn main() {
                         }
                         StdinCmd::Keyframe => fi.store(true, Ordering::Relaxed),
                         StdinCmd::Bitrate { kbps } => {
-                            tb.store(kbps.clamp(1000, 60000), Ordering::Relaxed);
+                            tb.store(kbps.clamp(1000, 100000), Ordering::Relaxed);
                             bc.store(true, Ordering::Relaxed);
                             fi.store(true, Ordering::Relaxed);
                         }

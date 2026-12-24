@@ -247,9 +247,12 @@ fn convert_strip(
             y_out[y_row1 + dx] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16).clamp(0, 255) as u8;
             y_out[y_row1 + dx + 1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16).clamp(0, 255) as u8;
 
+            let r_avg = (r00 + r01 + r10 + r11 + 2) >> 2;
+            let g_avg = (g00 + g01 + g10 + g11 + 2) >> 2;
+            let b_avg = (b00 + b01 + b10 + b11 + 2) >> 2;
             let uv_idx = uv_row + (dx / 2);
-            u_out[uv_idx] = (((-38 * r00 - 74 * g00 + 112 * b00 + 128) >> 8) + 128).clamp(0, 255) as u8;
-            v_out[uv_idx] = (((112 * r00 - 94 * g00 - 18 * b00 + 128) >> 8) + 128).clamp(0, 255) as u8;
+            u_out[uv_idx] = (((-38 * r_avg - 74 * g_avg + 112 * b_avg + 128) >> 8) + 128).clamp(0, 255) as u8;
+            v_out[uv_idx] = (((112 * r_avg - 94 * g_avg - 18 * b_avg + 128) >> 8) + 128).clamp(0, 255) as u8;
         }
     }
 }
@@ -301,7 +304,7 @@ impl H264Encoder {
             .set_bitrate_bps(bitrate_bps)
             .max_frame_rate(max_fps.max(15.0))
             .rate_control_mode(RateControlMode::Bitrate)
-            .usage_type(UsageType::CameraVideoRealTime)
+            .usage_type(UsageType::ScreenContentRealTime)
             .sps_pps_strategy(SpsPpsStrategy::ConstantId)
             .enable_skip_frame(false)
             .set_multiple_thread_idc(threads)
@@ -330,19 +333,19 @@ impl H264Encoder {
                 (&mut params as *mut openh264_sys2::SEncParamExt).cast(),
             ) == 0
             {
-                params.iUsageType = openh264_sys2::CAMERA_VIDEO_REAL_TIME;
+                params.iUsageType = openh264_sys2::SCREEN_CONTENT_REAL_TIME;
                 params.iPicWidth = width as i32;
                 params.iPicHeight = height as i32;
                 params.iTargetBitrate = self.bitrate_bps as i32;
                 params.iMaxBitrate = self.bitrate_bps.saturating_mul(2) as i32;
                 params.iRCMode = openh264_sys2::RC_BITRATE_MODE;
                 params.fMaxFrameRate = self.max_fps;
-                params.iComplexityMode = openh264_sys2::LOW_COMPLEXITY;
+                params.iComplexityMode = openh264_sys2::MEDIUM_COMPLEXITY;
                 params.eSpsPpsIdStrategy = openh264_sys2::CONSTANT_ID;
                 params.bEnableFrameSkip = false;
                 params.bEnableDenoise = false;
                 params.bEnableBackgroundDetection = false;
-                params.bEnableAdaptiveQuant = false;
+                params.bEnableAdaptiveQuant = true;
                 params.iMultipleThreadIdc = self.threads;
                 params.iSpatialLayerNum = 1;
                 params.sSpatialLayers[0].iVideoWidth = width as i32;

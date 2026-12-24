@@ -135,11 +135,11 @@ const PRESETS: Record<
   QualityPresetId,
   { maxBitrateKbps: number; maxFramerate: number; preferredCodec: 'VP9' | 'H264'; scaleDown: number; degradation: RTCDegradationPreference }
 > = {
-  'native-ultra': { maxBitrateKbps: 20000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
-  'balanced-60': { maxBitrateKbps: 10000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-framerate' },
-  'crisp-30': { maxBitrateKbps: 6500, maxFramerate: 50, preferredCodec: 'H264', scaleDown: 1.18, degradation: 'maintain-framerate' },
-  'smooth-low': { maxBitrateKbps: 2500, maxFramerate: 30, preferredCodec: 'H264', scaleDown: 1.54, degradation: 'maintain-framerate' },
-  auto: { maxBitrateKbps: 10000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'balanced' },
+  'native-ultra': { maxBitrateKbps: 50000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-resolution' },
+  'balanced-60': { maxBitrateKbps: 20000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-framerate' },
+  'crisp-30': { maxBitrateKbps: 10000, maxFramerate: 50, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'maintain-framerate' },
+  'smooth-low': { maxBitrateKbps: 4000, maxFramerate: 30, preferredCodec: 'H264', scaleDown: 1.33, degradation: 'maintain-framerate' },
+  auto: { maxBitrateKbps: 16000, maxFramerate: 60, preferredCodec: 'H264', scaleDown: 1.0, degradation: 'balanced' },
 };
 
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.47';
+let localAppVersion = '0.4.48';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.48', date: '12-24', notes: '桌面画质锐度全面对齐网易UU：1) Rust OpenH264 切换为 ScreenContentRealTime 桌面内容专用编码模式，开启自适应量化（AdaptiveQuant）与中复杂度编码，大幅提升文字与 UI 边缘锐度；2) 优化 BGRA→I420 为 2×2 色度均值采样，消除彩色文字边缘毛刺；3) 原画档位码率提升至 50Mbps（最高 100Mbps 峰值），高清档位保持 100% 原分辨率不降采样。' },
   { version: 'v0.4.47', date: '12-24', notes: '浏览器式多屏标签拖拽拆窗 + 双路原生硬件流：1) 顶栏支持像浏览器标签页一样直接将屏幕标签拖出主窗口外，实时拆分为独立原生 Electron 窗口；2) Rust 原生核心新增 VideoChunkEx/ExtraDisplayReq 多路并发硬件编码通道，拖出的副屏窗口同样走 60–144fps 原生 P2P 通道，零黑边、无双重鼠标，关闭副窗自动合回主窗标签栏。' },
   { version: 'v0.4.46', date: '12-24', notes: '精简多屏交互：移除独立多窗口控制功能，保留顶栏多屏标签秒切与工具栏分屏浏览。' },
   { version: 'v0.4.45', date: '12-24', notes: '纯净扩展屏窗口体验：1) 去除独立窗口顶部冗余栏，直接全屏铺满展示扩展屏画面；2) 使用 object-fit: fill 并匹配 16:9 初始比例，彻底消除左右/上下黑边；3) 独立窗口与分屏隐藏本地叠加鼠标，消除双重鼠标。' },
@@ -1511,7 +1512,7 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
         displayIndex: 0,
         displayIds: hostDisplays.map((d) => d.displayId),
         maxFps: 60,
-        bitrateKbps: 14000,
+        bitrateKbps: 50000,
       });
       if (hostNativeRes.ok) {
         nativeCoreRole = 'host';

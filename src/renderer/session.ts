@@ -154,11 +154,11 @@ function sendControl(ev: RemoteInputEvent): void {
 }
 
 const NATIVE_QUALITY_MAP: Record<string, { kbps: number; fps: number; scalePct: number; label: string }> = {
-  'native-ultra': { kbps: 25000, fps: 144, scalePct: 100, label: '原画 (最高4K / 144Hz / 25Mbps)' },
-  'balanced-60': { kbps: 10000, fps: 60, scalePct: 100, label: '超清 (60fps / 100% / 10Mbps)' },
-  'crisp-30': { kbps: 6500, fps: 50, scalePct: 85, label: '高清 (50fps / 85% / 6.5Mbps)' },
-  'smooth-low': { kbps: 2500, fps: 30, scalePct: 65, label: '流畅 (30fps / 65% / 2.5Mbps)' },
-  auto: { kbps: 10000, fps: 60, scalePct: 100, label: '自适应 (智能动态调节)' },
+  'native-ultra': { kbps: 50000, fps: 144, scalePct: 100, label: '原画 (最高4K / 144Hz / 50Mbps)' },
+  'balanced-60': { kbps: 20000, fps: 60, scalePct: 100, label: '超清 (60fps / 100% / 20Mbps)' },
+  'crisp-30': { kbps: 10000, fps: 50, scalePct: 100, label: '高清 (50fps / 100% / 10Mbps)' },
+  'smooth-low': { kbps: 4000, fps: 30, scalePct: 75, label: '流畅 (30fps / 75% / 4Mbps)' },
+  auto: { kbps: 16000, fps: 60, scalePct: 100, label: '自适应 (智能动态调节)' },
 };
 
 let autoAdaptiveTier: 'balanced-60' | 'crisp-30' | 'smooth-low' = 'balanced-60';

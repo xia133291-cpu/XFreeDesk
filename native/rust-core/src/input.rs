@@ -269,7 +269,7 @@ mod imp {
     use super::NativeInputCmd;
     use core_graphics::display::CGDisplay;
     use core_graphics::event::{
-        CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, ScrollEventUnit,
+        CGEvent, CGEventTapLocation, CGEventType, CGMouseButton,
     };
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
@@ -348,8 +348,22 @@ mod imp {
                 }
             }
             NativeInputCmd::MouseWheel { delta_y } => {
-                if let Ok(ev) = CGEvent::new_scroll_event(src, ScrollEventUnit::PIXEL, 1, -(delta_y as i32) / 2, 0, 0) {
-                    ev.post(CGEventTapLocation::HID);
+                extern "C" {
+                    fn CGEventCreateScrollWheelEvent(
+                        source: *const std::ffi::c_void,
+                        units: u32,
+                        wheel_count: u32,
+                        wheel1: i32,
+                    ) -> *mut std::ffi::c_void;
+                    fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
+                    fn CFRelease(cf: *const std::ffi::c_void);
+                }
+                unsafe {
+                    let ev = CGEventCreateScrollWheelEvent(std::ptr::null(), 1, 1, -(delta_y as i32) / 2);
+                    if !ev.is_null() {
+                        CGEventPost(0, ev);
+                        CFRelease(ev);
+                    }
                 }
             }
             NativeInputCmd::Key { code, down } => {

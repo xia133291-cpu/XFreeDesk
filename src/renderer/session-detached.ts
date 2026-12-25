@@ -108,7 +108,7 @@ async function startDetachedStream(): Promise<void> {
     if (isKey) awaitingKey = false;
     ensureConfigured();
     if (!decoder || decoder.state !== 'configured') return;
-    if (decoder.decodeQueueSize > 3 && !isKey) return;
+    if (decoder.decodeQueueSize > 2 && !isKey) return;
     try {
       decoder.decode(new EncodedVideoChunk({
         type: isKey ? 'key' : 'delta',

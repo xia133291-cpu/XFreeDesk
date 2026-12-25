@@ -161,10 +161,10 @@ impl HwH264EncoderWin {
             if let Some(api) = &codec_api {
                 let v_true = RawVariant::from_bool(true);
                 let _ = api.set_value(&CODECAPI_AV_LOW_LATENCY_MODE, &v_true);
-                // Use UnconstrainedVBR (2) + Quality (94) so static frames stay tiny (~76B) while motion & text stay sharp
+                // Use UnconstrainedVBR (2) + Quality (82) so motion frames stay lean (zero bufferbloat) while idle gets 4:4:4 QOI
                 let v_vbr = RawVariant::from_u32(2); // eAVEncCommonRateControlMode_UnconstrainedVBR
                 let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_RATE_CONTROL_MODE, &v_vbr);
-                let v_q = RawVariant::from_u32(94);
+                let v_q = RawVariant::from_u32(82);
                 let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_QUALITY, &v_q);
                 let v_br = RawVariant::from_u32(bitrate_bps);
                 let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_MEAN_BIT_RATE, &v_br);
@@ -286,7 +286,7 @@ impl HwH264EncoderWin {
                             if t_wait.elapsed() > std::time::Duration::from_millis(80) {
                                 return Err("GetEvent(in) timeout".to_string());
                             }
-                            std::thread::sleep(std::time::Duration::from_millis(1));
+                            std::thread::sleep(std::time::Duration::from_micros(400));
                         }
                     }
                 }
@@ -350,13 +350,13 @@ impl HwH264EncoderWin {
                             }
                         }
                         Err(_) => {
-                            if self.pending_need_input > 0 && t_wait.elapsed() > std::time::Duration::from_millis(12) {
+                            if self.pending_need_input > 0 && t_wait.elapsed() > std::time::Duration::from_millis(8) {
                                 break;
                             }
-                            if t_wait.elapsed() > std::time::Duration::from_millis(50) {
+                            if t_wait.elapsed() > std::time::Duration::from_millis(35) {
                                 break;
                             }
-                            std::thread::sleep(std::time::Duration::from_millis(1));
+                            std::thread::sleep(std::time::Duration::from_micros(400));
                         }
                     }
                 }

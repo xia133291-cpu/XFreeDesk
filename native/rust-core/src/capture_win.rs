@@ -35,9 +35,6 @@ pub struct DxgiCapturer {
     staging: Option<ID3D11Texture2D>,
     width: u32,
     height: u32,
-    last_bgra: Vec<u8>,
-    last_w: usize,
-    last_h: usize,
 }
 
 impl DxgiCapturer {
@@ -116,9 +113,6 @@ impl DxgiCapturer {
                 staging: None,
                 width,
                 height,
-                last_bgra: Vec::new(),
-                last_w: 0,
-                last_h: 0,
             })
         }
     }
@@ -209,23 +203,8 @@ impl DxgiCapturer {
                 let row_pitch = mapped.RowPitch as usize;
                 let total_bytes = row_pitch * (desc.Height as usize);
                 let slice = std::slice::from_raw_parts(mapped.pData as *const u8, total_bytes);
-                let w_us = desc.Width as usize;
-                let h_us = desc.Height as usize;
-                if w_us <= 3840 && h_us <= 2160 && row_pitch >= w_us * 4 {
-                    let tight_len = w_us * h_us * 4;
-                    if self.last_bgra.len() != tight_len {
-                        self.last_bgra.resize(tight_len, 0);
-                    }
-                    let tight_stride = w_us * 4;
-                    for r in 0..h_us {
-                        self.last_bgra[r * tight_stride..(r + 1) * tight_stride]
-                            .copy_from_slice(&slice[r * row_pitch..r * row_pitch + tight_stride]);
-                    }
-                    self.last_w = w_us;
-                    self.last_h = h_us;
-                }
                 let downscale = desc.Width > 2200;
-                yuv.fill_from_bgra(slice, row_pitch, w_us, h_us, downscale);
+                yuv.fill_from_bgra(slice, row_pitch, desc.Width as usize, desc.Height as usize, downscale);
 
                 self.context.Unmap(staging, 0);
                 Ok(CaptureOutput {
@@ -239,14 +218,26 @@ impl DxgiCapturer {
         }
     }
     pub fn encode_last_qoi(&self) -> Option<(u16, u16, Vec<u8>)> {
-        if self.last_w == 0 || self.last_h == 0 || self.last_bgra.len() < self.last_w * self.last_h * 4 {
+        let staging = self.staging.as_ref()?;
+        if self.width == 0 || self.height == 0 || self.width > 3840 || self.height > 2160 {
             return None;
         }
-        let qoi = crate::qoi::encode_bgra(&self.last_bgra, self.last_w * 4, self.last_w, self.last_h);
-        if qoi.is_empty() {
-            None
-        } else {
-            Some((self.last_w as u16, self.last_h as u16, qoi))
+        unsafe {
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            if self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).is_err() {
+                return None;
+            }
+            let row_pitch = mapped.RowPitch as usize;
+            let h_us = self.height as usize;
+            let w_us = self.width as usize;
+            let qoi = if row_pitch >= w_us * 4 {
+                let slice = std::slice::from_raw_parts(mapped.pData as *const u8, row_pitch * h_us);
+                crate::qoi::encode_bgra(slice, row_pitch, w_us, h_us)
+            } else {
+                Vec::new()
+            };
+            self.context.Unmap(staging, 0);
+            if qoi.is_empty() { None } else { Some((w_us as u16, h_us as u16, qoi)) }
         }
     }
 }

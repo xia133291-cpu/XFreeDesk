@@ -366,7 +366,7 @@ async fn main() {
         Arc::new(Mutex::new((0, 0, 0, 0, BTreeMap::new())));
     let extra_host_streams: Arc<Mutex<HashMap<u8, (Arc<AtomicBool>, Arc<AtomicBool>)>>> =
         Arc::new(Mutex::new(HashMap::new()));
-    let (frame_tx, mut frame_rx) = mpsc::channel::<(bool, Vec<Vec<u8>>)>(64);
+    let (frame_tx, mut frame_rx) = mpsc::channel::<(bool, Vec<Vec<u8>>)>(4);
 
     if is_host {
         input::init_input();

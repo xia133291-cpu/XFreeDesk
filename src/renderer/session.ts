@@ -1969,7 +1969,7 @@ async function startNativeViewer(wsPort: number): Promise<void> {
     nativeByteCounter += payload.byteLength;
 
     if (awaitingKey && !isKey) return;
-    if (!isKey && nativeDecoder && nativeDecoder.decodeQueueSize > 8) {
+    if (!isKey && nativeDecoder && nativeDecoder.decodeQueueSize > 2) {
       awaitingKey = true;
       ws.send(JSON.stringify({ type: 'keyframe' }));
       return;

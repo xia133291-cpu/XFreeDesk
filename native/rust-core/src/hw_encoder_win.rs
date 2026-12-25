@@ -4,7 +4,8 @@ use crate::encoder::{EncodedPacket, I420Frame};
 use std::ffi::c_void;
 use windows::core::{Interface, GUID};
 use windows::Win32::Media::MediaFoundation::{
-    IMFActivate, IMFMediaBuffer, IMFMediaType, IMFSample, IMFTransform,
+    IMFActivate, IMFMediaBuffer, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
+    MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS, METransformHaveOutput, METransformNeedInput,
     MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFTEnumEx, MFStartup,
     MFSTARTUP_NOSOCKET, MFT_CATEGORY_VIDEO_ENCODER,
     MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER,
@@ -77,11 +78,12 @@ unsafe trait ICodecAPI: windows::core::IUnknown {
 
 pub struct HwH264EncoderWin {
     mft: IMFTransform,
+    event_gen: Option<IMFMediaEventGenerator>,
+    pending_need_input: u32,
     codec_api: Option<ICodecAPI>,
     width: usize,
     height: usize,
     fps: u32,
-    bitrate_bps: u32,
     mft_allocates_output: bool,
     out_buf_size: u32,
     timestamp_100ns: i64,
@@ -118,26 +120,37 @@ impl HwH264EncoderWin {
 
             let activates = std::slice::from_raw_parts(activates_ptr, count as usize);
             let mut chosen_mft: Option<IMFTransform> = None;
+            let mut chosen_idx: Option<usize> = None;
+            let mut chosen_async = false;
             let fps_u32 = (fps.round() as u32).clamp(15, 144);
 
-            for act_opt in activates {
+            for (idx, act_opt) in activates.iter().enumerate() {
                 if let Some(act) = act_opt {
                     if let Ok(mft) = act.ActivateObject::<IMFTransform>() {
+                        let mut is_async = false;
                         if let Ok(attrs) = mft.GetAttributes() {
                             if attrs.GetUINT32(&MF_TRANSFORM_ASYNC).unwrap_or(0) != 0 {
                                 let _ = attrs.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1);
+                                is_async = true;
                             }
                         }
                         if Self::configure_mft(&mft, width, height, bitrate_bps, fps_u32).is_ok() {
                             chosen_mft = Some(mft);
+                            chosen_idx = Some(idx);
+                            chosen_async = is_async;
                             break;
+                        } else {
+                            drop(mft);
+                            let _ = act.ShutdownObject();
                         }
                     }
                 }
             }
-            for act_opt in activates {
-                if let Some(act) = act_opt {
-                    let _ = act.ShutdownObject();
+            for (idx, act_opt) in activates.iter().enumerate() {
+                if Some(idx) != chosen_idx {
+                    if let Some(act) = act_opt {
+                        let _ = act.ShutdownObject();
+                    }
                 }
             }
             CoTaskMemFree(Some(activates_ptr.cast()));
@@ -161,6 +174,12 @@ impl HwH264EncoderWin {
             let mft_allocates_output = (stream_info.dwFlags & 0x100) != 0 || (stream_info.dwFlags & 0x200) != 0; // MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | CAN_PROVIDE_SAMPLES
             let out_buf_size = stream_info.cbSize.max(512 * 1024);
 
+            let event_gen = if chosen_async {
+                mft.cast::<IMFMediaEventGenerator>().ok()
+            } else {
+                None
+            };
+
             mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)
                 .map_err(|e| format!("BEGIN_STREAMING: {e}"))?;
             mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)
@@ -168,11 +187,12 @@ impl HwH264EncoderWin {
 
             Ok(Self {
                 mft,
+                event_gen,
+                pending_need_input: 0,
                 codec_api,
                 width,
                 height,
                 fps: fps_u32,
-                bitrate_bps,
                 mft_allocates_output,
                 out_buf_size,
                 timestamp_100ns: 0,
@@ -248,56 +268,139 @@ impl HwH264EncoderWin {
             sample.SetSampleDuration(dur).map_err(|e| format!("SetSampleDuration: {e}"))?;
             self.timestamp_100ns += dur;
 
+            if let Some(ev_gen) = &self.event_gen {
+                let t_wait = std::time::Instant::now();
+                while self.pending_need_input == 0 {
+                    match ev_gen.GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS(1)) {
+                        Ok(ev) => {
+                            let et = ev.GetType().map_err(|e| format!("GetType(in): {e}"))?;
+                            if et == METransformNeedInput.0 as u32 {
+                                self.pending_need_input += 1;
+                            }
+                        }
+                        Err(_) => {
+                            if t_wait.elapsed() > std::time::Duration::from_millis(500) {
+                                return Err("GetEvent(in) timeout".to_string());
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                        }
+                    }
+                }
+                self.pending_need_input -= 1;
+            }
+
             self.mft.ProcessInput(0, &sample, 0).map_err(|e| format!("ProcessInput: {e}"))?;
 
             let mut out_data = Vec::new();
             let mut is_kf = false;
-            loop {
-                let mut out_buf = MFT_OUTPUT_DATA_BUFFER {
-                    dwStreamID: 0,
-                    pSample: std::mem::ManuallyDrop::new(None),
-                    dwStatus: 0,
-                    pEvents: std::mem::ManuallyDrop::new(None),
-                };
-                if !self.mft_allocates_output {
-                    let osamp = MFCreateSample().map_err(|e| format!("out sample: {e}"))?;
-                    let obuf = MFCreateMemoryBuffer(self.out_buf_size).map_err(|e| format!("out buf: {e}"))?;
-                    let _ = osamp.AddBuffer(&obuf);
-                    out_buf.pSample = std::mem::ManuallyDrop::new(Some(osamp));
-                }
-
-                let mut status: u32 = 0;
-                let res = self.mft.ProcessOutput(0, std::slice::from_mut(&mut out_buf), &mut status);
-                if let Err(err) = res {
-                    let _ = std::mem::ManuallyDrop::take(&mut out_buf.pSample);
-                    let _ = std::mem::ManuallyDrop::take(&mut out_buf.pEvents);
-                    if err.code() == MF_E_TRANSFORM_NEED_MORE_INPUT {
-                        break;
-                    }
-                    if err.code() == MF_E_TRANSFORM_STREAM_CHANGE {
-                        if let Ok(nt) = self.mft.GetOutputAvailableType(0, 0) {
-                            let _ = self.mft.SetOutputType(0, &nt, 0);
-                        }
-                        continue;
-                    }
-                    return Err(format!("ProcessOutput: {err}"));
-                }
-
-                if let Some(osamp) = std::mem::ManuallyDrop::take(&mut out_buf.pSample) {
-                    if let Ok(mbuf) = osamp.ConvertToContiguousBuffer() {
-                        let mut optr: *mut u8 = std::ptr::null_mut();
-                        let mut olen: u32 = 0;
-                        if mbuf.Lock(&mut optr, None, Some(&mut olen)).is_ok() && olen > 0 {
-                            let slice = std::slice::from_raw_parts(optr, olen as usize);
-                            if contains_idr_nalu(slice) {
-                                is_kf = true;
+            if let Some(ev_gen) = &self.event_gen {
+                let t_wait = std::time::Instant::now();
+                loop {
+                    match ev_gen.GetEvent(MEDIA_EVENT_GENERATOR_GET_EVENT_FLAGS(1)) {
+                        Ok(ev) => {
+                            let et = ev.GetType().map_err(|e| format!("GetType(out): {e}"))?;
+                            if et == METransformNeedInput.0 as u32 {
+                                self.pending_need_input += 1;
+                            } else if et == METransformHaveOutput.0 as u32 {
+                                let mut out_buf = MFT_OUTPUT_DATA_BUFFER {
+                                    dwStreamID: 0,
+                                    pSample: std::mem::ManuallyDrop::new(None),
+                                    dwStatus: 0,
+                                    pEvents: std::mem::ManuallyDrop::new(None),
+                                };
+                                if !self.mft_allocates_output {
+                                    let osamp = MFCreateSample().map_err(|e| format!("out sample: {e}"))?;
+                                    let obuf = MFCreateMemoryBuffer(self.out_buf_size).map_err(|e| format!("out buf: {e}"))?;
+                                    let _ = osamp.AddBuffer(&obuf);
+                                    out_buf.pSample = std::mem::ManuallyDrop::new(Some(osamp));
+                                }
+                                let mut status: u32 = 0;
+                                let res = self.mft.ProcessOutput(0, std::slice::from_mut(&mut out_buf), &mut status);
+                                if let Err(err) = res {
+                                    let _ = std::mem::ManuallyDrop::take(&mut out_buf.pSample);
+                                    let _ = std::mem::ManuallyDrop::take(&mut out_buf.pEvents);
+                                    if err.code() == MF_E_TRANSFORM_STREAM_CHANGE {
+                                        if let Ok(nt) = self.mft.GetOutputAvailableType(0, 0) {
+                                            let _ = self.mft.SetOutputType(0, &nt, 0);
+                                        }
+                                        continue;
+                                    }
+                                    return Err(format!("ProcessOutput(async): {err}"));
+                                }
+                                if let Some(osamp) = std::mem::ManuallyDrop::take(&mut out_buf.pSample) {
+                                    if let Ok(mbuf) = osamp.ConvertToContiguousBuffer() {
+                                        let mut optr: *mut u8 = std::ptr::null_mut();
+                                        let mut olen: u32 = 0;
+                                        if mbuf.Lock(&mut optr, None, Some(&mut olen)).is_ok() && olen > 0 {
+                                            let slice = std::slice::from_raw_parts(optr, olen as usize);
+                                            if contains_idr_nalu(slice) {
+                                                is_kf = true;
+                                            }
+                                            out_data.extend_from_slice(slice);
+                                            let _ = mbuf.Unlock();
+                                        }
+                                    }
+                                }
+                                let _ = std::mem::ManuallyDrop::take(&mut out_buf.pEvents);
+                                break;
                             }
-                            out_data.extend_from_slice(slice);
-                            let _ = mbuf.Unlock();
+                        }
+                        Err(_) => {
+                            if t_wait.elapsed() > std::time::Duration::from_millis(200) {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(1));
                         }
                     }
                 }
-                let _ = std::mem::ManuallyDrop::take(&mut out_buf.pEvents);
+            } else {
+                loop {
+                    let mut out_buf = MFT_OUTPUT_DATA_BUFFER {
+                        dwStreamID: 0,
+                        pSample: std::mem::ManuallyDrop::new(None),
+                        dwStatus: 0,
+                        pEvents: std::mem::ManuallyDrop::new(None),
+                    };
+                    if !self.mft_allocates_output {
+                        let osamp = MFCreateSample().map_err(|e| format!("out sample: {e}"))?;
+                        let obuf = MFCreateMemoryBuffer(self.out_buf_size).map_err(|e| format!("out buf: {e}"))?;
+                        let _ = osamp.AddBuffer(&obuf);
+                        out_buf.pSample = std::mem::ManuallyDrop::new(Some(osamp));
+                    }
+
+                    let mut status: u32 = 0;
+                    let res = self.mft.ProcessOutput(0, std::slice::from_mut(&mut out_buf), &mut status);
+                    if let Err(err) = res {
+                        let _ = std::mem::ManuallyDrop::take(&mut out_buf.pSample);
+                        let _ = std::mem::ManuallyDrop::take(&mut out_buf.pEvents);
+                        if err.code() == MF_E_TRANSFORM_NEED_MORE_INPUT {
+                            break;
+                        }
+                        if err.code() == MF_E_TRANSFORM_STREAM_CHANGE {
+                            if let Ok(nt) = self.mft.GetOutputAvailableType(0, 0) {
+                                let _ = self.mft.SetOutputType(0, &nt, 0);
+                            }
+                            continue;
+                        }
+                        return Err(format!("ProcessOutput: {err}"));
+                    }
+
+                    if let Some(osamp) = std::mem::ManuallyDrop::take(&mut out_buf.pSample) {
+                        if let Ok(mbuf) = osamp.ConvertToContiguousBuffer() {
+                            let mut optr: *mut u8 = std::ptr::null_mut();
+                            let mut olen: u32 = 0;
+                            if mbuf.Lock(&mut optr, None, Some(&mut olen)).is_ok() && olen > 0 {
+                                let slice = std::slice::from_raw_parts(optr, olen as usize);
+                                if contains_idr_nalu(slice) {
+                                    is_kf = true;
+                                }
+                                out_data.extend_from_slice(slice);
+                                let _ = mbuf.Unlock();
+                            }
+                        }
+                    }
+                    let _ = std::mem::ManuallyDrop::take(&mut out_buf.pEvents);
+                }
             }
 
             if out_data.is_empty() {
@@ -338,4 +441,18 @@ fn contains_idr_nalu(data: &[u8]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn test_hw_encode_smoke() {
+        let mut enc = HwH264EncoderWin::new(1920, 1080, 20_000_000, 60.0).expect("hw init");
+        let yuv = I420Frame::new(1920, 1080);
+        for i in 0..5 {
+            let res = enc.encode(&yuv, i == 0).expect("encode");
+            println!("frame {i}: {:?}", res.as_ref().map(|p| (p.data.len(), p.is_keyframe)));
+        }
+    }
 }

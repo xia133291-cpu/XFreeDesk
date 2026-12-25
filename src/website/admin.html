@@ -158,6 +158,7 @@
     .rank-bar i { display: block; height: 100%; background: linear-gradient(90deg, #5cc6fc, #3186ff); border-radius: 999px; }
 
     .table-wrap { overflow-x: auto; }
+    .table-fixed { max-height: 410px; overflow-y: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid rgba(15, 23, 58, 0.05); white-space: nowrap; }
     th { font-size: 11px; color: var(--muted); font-weight: 600; background: rgba(248, 250, 253, 0.9); }
@@ -204,7 +205,6 @@
         <span>XFreeDesk 控制台</span>
       </div>
       <div class="tb-right">
-        <span id="serverMeta"><span class="dot-on"></span>状态加载中</span>
         <a href="/" target="_blank" class="btn-outline">官网</a>
         <button id="btnRefresh" class="btn-outline" type="button">刷新</button>
         <button id="btnLogout" class="btn-outline" type="button">退出</button>
@@ -216,26 +216,22 @@
         <button class="sb-btn active" data-tab="overview"><span>仪表盘</span></button>
         <button class="sb-btn" data-tab="devices"><span>设备管理</span><span class="sb-badge" id="cntDevices">0</span></button>
         <button class="sb-btn" data-tab="users"><span>用户管理</span><span class="sb-badge" id="cntUsers">0</span></button>
-        <button class="sb-btn" data-tab="releases"><span>版本与访问</span><span class="sb-badge" id="cntVisits">0</span></button>
+        <button class="sb-btn" data-tab="releases"><span>访问与日志</span><span class="sb-badge" id="cntVisits">0</span></button>
       </aside>
 
       <main class="main">
         <!-- 1. 仪表盘 -->
         <section class="tab-page active" id="tab-overview">
-          <div class="page-head">
-            <div><h1>仪表盘</h1><p>核心运营与设备健康状态一览。</p></div>
-          </div>
-
           <div class="kpi-grid">
             <div class="kpi">
-              <span class="kpi-lbl">今日用户访问量 (UV)</span>
+              <span class="kpi-lbl">今日访问量</span>
               <span class="kpi-val" id="kpiTodayUv">0</span>
-              <span class="kpi-sub" id="kpiUvSub">累计 0 UV（1人/天=1次）</span>
+              <span class="kpi-sub" id="kpiUvSub">累计访问 0</span>
             </div>
             <div class="kpi">
-              <span class="kpi-lbl">实时在线设备</span>
+              <span class="kpi-lbl">在线设备</span>
               <span class="kpi-val" id="kpiOnline">0</span>
-              <span class="kpi-sub" id="kpiOnlineSub">绑定设备 0 台</span>
+              <span class="kpi-sub" id="kpiOnlineSub">已绑定 0 台</span>
             </div>
             <div class="kpi">
               <span class="kpi-lbl">注册用户</span>
@@ -252,9 +248,9 @@
           <div class="grid-2">
             <div class="panel">
               <div class="panel-hd">
-                <div><h3>近 7 日趋势</h3><span id="trendDesc">每日去重访客 UV</span></div>
+                <h3>近 7 日趋势</h3>
                 <div class="seg" id="trendTabs">
-                  <button type="button" class="active" data-metric="visits">访客 UV</button>
+                  <button type="button" class="active" data-metric="visits">访问量</button>
                   <button type="button" data-metric="logins">活跃用户</button>
                   <button type="button" data-metric="downloads">下载量</button>
                 </div>
@@ -263,7 +259,7 @@
             </div>
 
             <div class="panel">
-              <div class="panel-hd"><h3>设备与地区分布</h3><span>平台 & Top 5 地区</span></div>
+              <div class="panel-hd"><h3>设备与地区分布</h3></div>
               <div class="panel-body" style="display:flex;flex-direction:column;gap:16px">
                 <div class="rank-list" id="platformList"></div>
                 <div style="border-top:1px solid var(--border);padding-top:12px" class="rank-list" id="regionList"></div>
@@ -272,10 +268,9 @@
           </div>
         </section>
 
-        <!-- 2. 设备管理（合并在线设备 + 账号绑定设备） -->
+        <!-- 2. 设备管理 -->
         <section class="tab-page" id="tab-devices">
-          <div class="page-head">
-            <div><h1>设备管理</h1><p>统一管理全部在线设备与账号绑定设备（直接显示所属账号，支持筛选与分页）。</p></div>
+          <div class="page-head" style="justify-content:flex-end">
             <div class="toolbar">
               <div class="seg" id="devScopeTabs">
                 <button type="button" class="active" data-scope="bound">已绑定设备</button>
@@ -291,7 +286,7 @@
           </div>
 
           <div class="panel" id="boundDevicesPanel">
-            <div class="table-wrap">
+            <div class="table-wrap table-fixed">
               <table>
                 <thead><tr><th>设备代码</th><th>设备名称</th><th>平台</th><th>所属账号</th><th>状态</th><th>绑定时间</th><th>操作</th></tr></thead>
                 <tbody id="boundDevicesBody"></tbody>
@@ -307,7 +302,7 @@
           </div>
 
           <div class="panel hidden" id="onlineDevicesPanel">
-            <div class="table-wrap">
+            <div class="table-wrap table-fixed">
               <table>
                 <thead><tr><th>设备代码</th><th>设备名称</th><th>平台</th><th>公网 IP</th><th>归属地</th><th>上线时间</th><th>操作</th></tr></thead>
                 <tbody id="onlineDevicesBody"></tbody>
@@ -318,14 +313,13 @@
 
         <!-- 3. 用户管理 -->
         <section class="tab-page" id="tab-users">
-          <div class="page-head">
-            <div><h1>用户管理</h1><p>查看注册账号与名下设备数量，支持一键查看设备、重置密码或删除。</p></div>
+          <div class="page-head" style="justify-content:flex-end">
             <div class="toolbar">
               <input id="userSearch" class="inp" placeholder="搜索账号 / 昵称" />
             </div>
           </div>
           <div class="panel">
-            <div class="table-wrap">
+            <div class="table-wrap table-fixed">
               <table>
                 <thead><tr><th>账号</th><th>昵称</th><th>登录方式</th><th>绑定设备</th><th>注册时间</th><th>操作</th></tr></thead>
                 <tbody id="usersBody"></tbody>
@@ -334,26 +328,36 @@
           </div>
         </section>
 
-        <!-- 4. 版本与访问 -->
+        <!-- 4. 访问与日志 -->
         <section class="tab-page" id="tab-releases">
-          <div class="page-head">
-            <div><h1>版本与访问</h1><p>客户端安装包下载分布与官网每日去重独立访客（1人/天=1次）。</p></div>
-          </div>
-          <div class="grid-2" style="grid-template-columns: 1fr 1.25fr;">
+          <div class="grid-2" style="grid-template-columns: 1fr 1.35fr;">
             <div class="panel">
-              <div class="panel-hd"><h3>安装包下载统计</h3><span id="verTag">-</span></div>
+              <div class="panel-hd"><h3>下载统计</h3></div>
               <div class="panel-body">
                 <div class="dl-sum-grid" id="dlSummaryGrid"></div>
                 <div class="rank-list" id="dlRankList"></div>
               </div>
             </div>
             <div class="panel">
-              <div class="panel-hd"><h3>官网独立访客（每日去重）</h3><span id="uvMeta">今日 0 UV</span></div>
-              <div class="table-wrap">
+              <div class="panel-hd">
+                <div class="seg" id="logTypeTabs">
+                  <button type="button" class="active" data-ltype="visits">访问日志</button>
+                  <button type="button" data-ltype="logins">登录日志</button>
+                </div>
+                <span id="logCountInfo">0 条</span>
+              </div>
+              <div class="table-wrap table-fixed">
                 <table>
-                  <thead><tr><th>最近访问</th><th>IP</th><th>归属地</th><th>当日访问</th></tr></thead>
-                  <tbody id="uvBody"></tbody>
+                  <thead id="logHead"><tr><th>时间</th><th>IP</th><th>归属地</th><th>路径</th></tr></thead>
+                  <tbody id="logBody"></tbody>
                 </table>
+              </div>
+              <div class="pager">
+                <span id="logPageInfo">第 1 / 1 页</span>
+                <div class="toolbar">
+                  <button type="button" class="btn-outline" id="btnLogPrev">上一页</button>
+                  <button type="button" class="btn-outline" id="btnLogNext">下一页</button>
+                </div>
               </div>
             </div>
           </div>
@@ -426,8 +430,6 @@
 
     function renderTrend() {
       const daily = ov?.summary?.dailyStats || [];
-      const desc = { visits: '每日去重访客 UV（1人/天=1次）', logins: '每日活跃登录用户（DAU）', downloads: '每日客户端下载次数' };
-      document.getElementById('trendDesc').textContent = desc[trendMetric] || '';
       const max = Math.max(1, ...daily.map((d) => Number(d[trendMetric] || 0)));
       document.getElementById('dailyChart').innerHTML = daily.map((d) => {
         const v = Number(d[trendMetric] || 0);
@@ -504,9 +506,67 @@
         : '<tr><td colspan="6" class="empty">暂无用户</td></tr>';
     }
 
+    let logType = 'visits';
+    let logPage = 1;
+    const logPageSize = 12;
+
+    document.querySelectorAll('#logTypeTabs button').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#logTypeTabs button').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        logType = b.dataset.ltype || 'visits';
+        logPage = 1;
+        renderLogs();
+      });
+    });
+
+    function renderLogs() {
+      if (!ov) return;
+      const s = ov.summary;
+      const head = document.getElementById('logHead');
+      const body = document.getElementById('logBody');
+      let rows = [];
+      if (logType === 'visits') {
+        head.innerHTML = '<tr><th>时间</th><th>IP</th><th>归属地</th><th>访问路径</th></tr>';
+        const dedup = new Map();
+        for (const v of (s.recentVisits || [])) {
+          const dk = dayKey(v.createdAt);
+          const key = `${dk}|${v.ip}|${v.path}`;
+          if (!dedup.has(key)) dedup.set(key, v);
+        }
+        rows = Array.from(dedup.values());
+      } else {
+        head.innerHTML = '<tr><th>时间</th><th>账号</th><th>方式</th><th>IP / 归属地</th></tr>';
+        rows = s.recentLogins || [];
+      }
+      const total = rows.length;
+      const pages = Math.max(1, Math.ceil(total / logPageSize));
+      if (logPage > pages) logPage = pages;
+      const slice = rows.slice((logPage - 1) * logPageSize, logPage * logPageSize);
+      document.getElementById('logCountInfo').textContent = `${total} 条`;
+      document.getElementById('logPageInfo').textContent = `第 ${logPage} / ${pages} 页`;
+      document.getElementById('btnLogPrev').disabled = logPage <= 1;
+      document.getElementById('btnLogNext').disabled = logPage >= pages;
+
+      if (logType === 'visits') {
+        body.innerHTML = slice.map((v) => `<tr>
+          <td>${fmtTime(v.createdAt)}</td>
+          <td class="mono">${esc(v.ip)}</td>
+          <td class="loc-cell" title="${esc(v.location)}">${esc(v.location)}</td>
+          <td class="mono">${esc(v.path)}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="empty">暂无访问日志</td></tr>';
+      } else {
+        body.innerHTML = slice.map((l) => `<tr>
+          <td>${fmtTime(l.createdAt)}</td>
+          <td><b>${esc(l.identifier)}</b></td>
+          <td><span class="tag blue">${esc(methodTxt(l.method))}</span></td>
+          <td class="loc-cell" title="${esc(l.ip)} · ${esc(l.location)}">${esc(l.ip)} · ${esc(l.location)}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="empty">暂无登录日志</td></tr>';
+      }
+    }
+
     function renderReleasesAndUv() {
       const s = ov.summary;
-      document.getElementById('verTag').textContent = ov.latestVersion ? `当前 v${ov.latestVersion}` : '-';
       const dlRows = s.downloadBreakdown || [];
       let winDl = 0;
       let macDl = 0;
@@ -516,45 +576,19 @@
       }
       document.getElementById('dlSummaryGrid').innerHTML = `
         <div class="dl-sum-box"><span>总下载次数</span><strong>${s.totalDownloads ?? 0}</strong></div>
-        <div class="dl-sum-box"><span>Windows 热门</span><strong>${winDl}</strong></div>
-        <div class="dl-sum-box"><span>macOS 热门</span><strong>${macDl}</strong></div>
+        <div class="dl-sum-box"><span>Windows</span><strong>${winDl}</strong></div>
+        <div class="dl-sum-box"><span>macOS</span><strong>${macDl}</strong></div>
       `;
       renderRank('dlRankList', dlRows.slice(0, 8), 'name', '暂无下载记录');
-
-      document.getElementById('uvMeta').textContent = `今日 ${s.todayUniqueVisits ?? 0} UV · 累计 ${s.totalUniqueVisits ?? 0} UV`;
-      const homeVisits = (s.recentVisits || []).filter((v) => v.path === '/');
-      const todayKey = dayKey(Date.now());
-      const dedupMap = new Map();
-      for (const v of homeVisits) {
-        const dk = dayKey(v.createdAt);
-        const key = `${dk}|${v.ip}`;
-        const existing = dedupMap.get(key);
-        if (!existing) {
-          dedupMap.set(key, { ...v, dk, count: 1 });
-        } else {
-          existing.count += 1;
-          if (v.createdAt > existing.createdAt) existing.createdAt = v.createdAt;
-        }
-      }
-      const uniqueRows = Array.from(dedupMap.values()).slice(0, 20);
-      document.getElementById('uvBody').innerHTML = uniqueRows.map((v) => {
-        const isToday = v.dk === todayKey;
-        return `<tr>
-          <td>${fmtTime(v.createdAt)}</td>
-          <td class="mono">${esc(v.ip)}</td>
-          <td class="loc-cell" title="${esc(v.location)}">${esc(v.location)}</td>
-          <td>${isToday ? '<span class="tag ok">今日计入 +1</span>' : '<span class="tag off">历史 UV</span>'}${v.count > 1 ? ` <span style="color:var(--muted);font-size:11px">(${v.count}次)</span>` : ''}</td>
-        </tr>`;
-      }).join('') || '<tr><td colspan="4" class="empty">暂无访客</td></tr>';
+      renderLogs();
     }
 
     function renderAll() {
       const s = ov.summary;
-      document.getElementById('serverMeta').innerHTML = `<span class="dot-on"></span>服务运行中 · 线上 v${esc(ov.latestVersion || '-')}`;
       document.getElementById('kpiTodayUv').textContent = String(s.todayUniqueVisits ?? 0);
-      document.getElementById('kpiUvSub').textContent = `累计 ${s.totalUniqueVisits ?? 0} UV（1人/天=1次）`;
+      document.getElementById('kpiUvSub').textContent = `累计访问 ${s.totalUniqueVisits ?? 0}`;
       document.getElementById('kpiOnline').textContent = String(ov.onlineCount ?? 0);
-      document.getElementById('kpiOnlineSub').textContent = `已绑定设备 ${s.totalDevices ?? (s.recentDevices || []).length} 台`;
+      document.getElementById('kpiOnlineSub').textContent = `已绑定 ${s.totalDevices ?? (s.recentDevices || []).length} 台`;
       document.getElementById('kpiUsers').textContent = String(s.totalUsers ?? 0);
       document.getElementById('kpiUsersSub').textContent = `今日活跃 ${s.todayActiveUsers ?? 0} 人`;
       document.getElementById('kpiDownloads').textContent = String(s.totalDownloads ?? 0);
@@ -648,6 +682,8 @@
     document.getElementById('devicePlat').addEventListener('change', () => { devPage = 1; if (devScope === 'bound') void loadBoundDevices(); else renderOnlineDevices(); });
     document.getElementById('btnDevPrev').addEventListener('click', () => { if (devPage > 1) { devPage--; void loadBoundDevices(); } });
     document.getElementById('btnDevNext').addEventListener('click', () => { devPage++; void loadBoundDevices(); });
+    document.getElementById('btnLogPrev').addEventListener('click', () => { if (logPage > 1) { logPage--; renderLogs(); } });
+    document.getElementById('btnLogNext').addEventListener('click', () => { logPage++; renderLogs(); });
     document.getElementById('userSearch').addEventListener('input', () => renderUsers());
 
     if (localStorage.getItem(TOKEN_KEY)) {

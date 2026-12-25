@@ -896,6 +896,45 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
             return;
           }
 
+          if (pathname === '/api/admin/devices' && req.method === 'GET') {
+            const auth = String(req.headers.authorization || '');
+            const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+            if (!verifyToken(token, 'admin')) {
+              sendHttpJson(res, 401, { ok: false, error: '未授权或登录已过期' });
+              return;
+            }
+            const q = String(urlObj.searchParams.get('q') || '').trim();
+            const platform = String(urlObj.searchParams.get('platform') || 'all').trim();
+            const page = Math.max(1, Number(urlObj.searchParams.get('page') || 1) || 1);
+            const pageSize = Math.min(100, Math.max(10, Number(urlObj.searchParams.get('pageSize') || 30) || 30));
+            const result = await db.queryAdminDevices({ q, platform, page, pageSize });
+            const items = result.items.map((d) => {
+              const peer = peers.get(normalizeId(d.deviceId));
+              return { ...d, online: Boolean(peer && peer.ws.readyState === WebSocket.OPEN) };
+            });
+            sendHttpJson(res, 200, { ok: true, total: result.total, page, pageSize, items });
+            return;
+          }
+
+          if (pathname === '/api/admin/devices/unbind' && req.method === 'POST') {
+            const auth = String(req.headers.authorization || '');
+            const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+            if (!verifyToken(token, 'admin')) {
+              sendHttpJson(res, 401, { ok: false, error: '未授权或登录已过期' });
+              return;
+            }
+            const body = await readJsonBody(req);
+            const userId = String(body.userId || '').trim();
+            const deviceId = String(body.deviceId || '').trim();
+            if (!userId || !deviceId) {
+              sendHttpJson(res, 400, { ok: false, error: '缺少 userId 或 deviceId' });
+              return;
+            }
+            const ok = await db.unbindDevice(userId, deviceId);
+            sendHttpJson(res, 200, { ok });
+            return;
+          }
+
           res.writeHead(404);
       res.end();
     });

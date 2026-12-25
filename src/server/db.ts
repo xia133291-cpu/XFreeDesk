@@ -42,6 +42,7 @@ export interface AccessLogRow {
 
 export interface AdminSummary {
   totalUsers: number;
+  totalDevices: number;
   todayLogins: number;
   totalLogins: number;
   todayActiveUsers: number;
@@ -68,6 +69,9 @@ export interface BoundDeviceRow {
   deviceName: string;
   platform: string;
   boundAt: number;
+  userIdentifier?: string;
+  userDisplayName?: string;
+  userMethod?: string;
 }
 
 export interface AuthDatabase {
@@ -85,6 +89,7 @@ export interface AuthDatabase {
   bindDevice: (entry: BoundDeviceRow) => Promise<void>;
   unbindDevice: (userId: string, deviceId: string) => Promise<boolean>;
   listUserDevices: (userId: string) => Promise<BoundDeviceRow[]>;
+  queryAdminDevices: (opts: { q?: string; platform?: string; page: number; pageSize: number }) => Promise<{ total: number; items: BoundDeviceRow[] }>;
   recordLoginLog: (entry: LoginLogRow) => Promise<void>;
   recordAccessLog: (entry: AccessLogRow) => Promise<void>;
   getAdminSummary: () => Promise<AdminSummary>;
@@ -217,12 +222,21 @@ export async function createAuthDatabase(): Promise<AuthDatabase> {
 
         const allDevices: BoundDeviceRow[] = [];
         for (const m of userDevices.values()) {
-          for (const d of m.values()) allDevices.push(d);
+          for (const d of m.values()) {
+            const u = Array.from(users.values()).find((x) => x.id === d.userId);
+            allDevices.push({
+              ...d,
+              userIdentifier: u?.identifier || d.userId,
+              userDisplayName: u?.displayName || '-',
+              userMethod: u?.method || '',
+            });
+          }
         }
         allDevices.sort((a, b) => b.boundAt - a.boundAt);
 
         return {
           totalUsers: users.size,
+          totalDevices: allDevices.length,
           todayLogins: loginLogs.filter((x) => x.createdAt >= dayMs).length,
           totalLogins: loginLogs.length,
           todayActiveUsers: todayActiveSet.size,
@@ -257,6 +271,31 @@ export async function createAuthDatabase(): Promise<AuthDatabase> {
       async listUserDevices(userId) {
         const m = userDevices.get(userId);
         return m ? Array.from(m.values()).sort((a, b) => b.boundAt - a.boundAt) : [];
+      },
+      async queryAdminDevices({ q, platform, page, pageSize }) {
+        const all: BoundDeviceRow[] = [];
+        for (const m of userDevices.values()) {
+          for (const d of m.values()) {
+            const u = Array.from(users.values()).find((x) => x.id === d.userId);
+            all.push({
+              ...d,
+              userIdentifier: u?.identifier || d.userId,
+              userDisplayName: u?.displayName || '-',
+              userMethod: u?.method || '',
+            });
+          }
+        }
+        const kw = (q || '').trim().toLowerCase();
+        const filtered = all
+          .filter((d) => {
+            if (platform && platform !== 'all' && d.platform !== platform) return false;
+            if (!kw) return true;
+            return [d.deviceId, d.deviceName, d.userId, d.userIdentifier, d.userDisplayName]
+              .some((x) => String(x || '').toLowerCase().includes(kw));
+          })
+          .sort((a, b) => b.boundAt - a.boundAt);
+        const start = Math.max(0, (page - 1) * pageSize);
+        return { total: filtered.length, items: filtered.slice(start, start + pageSize) };
       },
       async close() {},
     };
@@ -438,6 +477,7 @@ export async function createAuthDatabase(): Promise<AuthDatabase> {
       };
 
       const [[uCnt]] = await pool.query<mysql.RowDataPacket[]>('SELECT COUNT(*) AS cnt FROM users');
+      const [[devCnt]] = await pool.query<mysql.RowDataPacket[]>('SELECT COUNT(*) AS cnt FROM user_devices');
       const [[lCnt]] = await pool.query<mysql.RowDataPacket[]>(
         'SELECT COUNT(*) AS total, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS today, COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id ELSE NULL END) AS todayUnique, COUNT(DISTINCT CONCAT(DATE(FROM_UNIXTIME(created_at / 1000)), "|", user_id)) AS totalUnique FROM login_logs',
         [dayMs, dayMs]
@@ -461,7 +501,7 @@ export async function createAuthDatabase(): Promise<AuthDatabase> {
         'SELECT path, ip, user_agent AS userAgent, created_at AS createdAt FROM access_logs ORDER BY created_at DESC LIMIT 100'
       );
       const [recentDevices] = await pool.query<mysql.RowDataPacket[]>(
-        'SELECT user_id AS userId, device_id AS deviceId, device_name AS deviceName, platform, bound_at AS boundAt FROM user_devices ORDER BY bound_at DESC LIMIT 100'
+        'SELECT d.user_id AS userId, d.device_id AS deviceId, d.device_name AS deviceName, d.platform, d.bound_at AS boundAt, u.identifier AS userIdentifier, u.display_name AS userDisplayName, u.method AS userMethod FROM user_devices d LEFT JOIN users u ON d.user_id = u.id ORDER BY d.bound_at DESC LIMIT 100'
       );
       const [visitRows] = await pool.query<mysql.RowDataPacket[]>(
         "SELECT ip, path, created_at AS createdAt FROM access_logs WHERE (path = '/' OR path LIKE '/updates/%.exe' OR path LIKE '/updates/%.dmg') AND created_at >= ?",
@@ -514,6 +554,7 @@ export async function createAuthDatabase(): Promise<AuthDatabase> {
 
       return {
         totalUsers: Number(uCnt?.cnt || 0),
+        totalDevices: Number(devCnt?.cnt || 0),
         todayLogins: Number(lCnt?.today || 0),
         totalLogins: Number(lCnt?.total || 0),
         todayActiveUsers: Number(lCnt?.todayUnique || 0),
@@ -562,6 +603,43 @@ export async function createAuthDatabase(): Promise<AuthDatabase> {
         platform: String(r.platform),
         boundAt: Number(r.boundAt),
       }));
+    },
+    async queryAdminDevices({ q, platform, page, pageSize }) {
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (platform && platform !== 'all') {
+        where.push('d.platform = ?');
+        params.push(platform);
+      }
+      const kw = (q || '').trim();
+      if (kw) {
+        const like = `%${kw}%`;
+        where.push('(d.device_id LIKE ? OR d.device_name LIKE ? OR d.user_id LIKE ? OR u.identifier LIKE ? OR u.display_name LIKE ?)');
+        params.push(like, like, like, like, like);
+      }
+      const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+      const [[cntRow]] = await pool.query<mysql.RowDataPacket[]>(
+        `SELECT COUNT(*) AS cnt FROM user_devices d LEFT JOIN users u ON d.user_id = u.id ${whereSql}`,
+        params
+      );
+      const offset = Math.max(0, (page - 1) * pageSize);
+      const [rows] = await pool.query<mysql.RowDataPacket[]>(
+        `SELECT d.user_id AS userId, d.device_id AS deviceId, d.device_name AS deviceName, d.platform, d.bound_at AS boundAt, u.identifier AS userIdentifier, u.display_name AS userDisplayName, u.method AS userMethod FROM user_devices d LEFT JOIN users u ON d.user_id = u.id ${whereSql} ORDER BY d.bound_at DESC LIMIT ? OFFSET ?`,
+        [...params, pageSize, offset]
+      );
+      return {
+        total: Number(cntRow?.cnt || 0),
+        items: rows.map((r) => ({
+          userId: String(r.userId),
+          deviceId: String(r.deviceId),
+          deviceName: String(r.deviceName),
+          platform: String(r.platform),
+          boundAt: Number(r.boundAt),
+          userIdentifier: r.userIdentifier ? String(r.userIdentifier) : String(r.userId),
+          userDisplayName: r.userDisplayName ? String(r.userDisplayName) : '-',
+          userMethod: r.userMethod ? String(r.userMethod) : '',
+        })),
+      };
     },
     async close() {
       await pool.end();

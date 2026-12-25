@@ -778,7 +778,20 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
             const regionStats = Array.from(regionCounts.entries())
               .map(([region, count]) => ({ region, count }))
               .sort((a, b) => b.count - a.count)
-              .slice(0, 8);
+              .slice(0, 10);
+
+            const platformCounts = new Map<string, number>();
+            for (const p of onlinePeers) {
+              const k = /darwin|mac/i.test(p.platform) ? 'macOS' : /win/i.test(p.platform) ? 'Windows' : (p.platform || '其他');
+              platformCounts.set(k, (platformCounts.get(k) || 0) + 1);
+            }
+            for (const d of summary.recentDevices || []) {
+              const k = /darwin|mac/i.test(d.platform) ? 'macOS' : /win/i.test(d.platform) ? 'Windows' : (d.platform || '其他');
+              platformCounts.set(k, (platformCounts.get(k) || 0) + 1);
+            }
+            const platformStats = Array.from(platformCounts.entries())
+              .map(([platform, count]) => ({ platform, count }))
+              .sort((a, b) => b.count - a.count);
 
             let releaseFiles: Array<{ name: string; size: number; mtimeMs: number }> = [];
             try {
@@ -799,9 +812,15 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
               ok: true,
               latestVersion: readLatestUpdateVersion(),
               providers: { smtp: isSmtpReady(), wechat: isWechatReady(), sms: isSmsReady() },
+              serverHealth: {
+                uptimeSec: Math.round(process.uptime()),
+                memMb: Math.round(process.memoryUsage().rss / 1048576),
+                dbMode: db.mode,
+              },
               onlineCount: onlinePeers.length,
               onlinePeers,
               regionStats,
+              platformStats,
               releaseFiles,
               summary: {
                 ...summary,

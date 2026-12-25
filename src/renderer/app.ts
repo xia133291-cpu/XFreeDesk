@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.60';
+let localAppVersion = '0.4.61';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.61', date: '12-25', notes: '修复 macOS 被控端无法控制键鼠的问题：在 native core 与主进程启动 host 模式时主动调用 AXIsProcessTrustedWithOptions / isTrustedAccessibilityClient(true) 触发辅助功能权限授权，补全 macOS 拖拽事件（LeftMouseDragged/RightMouseDragged）与 CGEventSource 多级回退。' },
   { version: 'v0.4.60', date: '12-25', notes: '紧急修复 v0.4.59 隐私屏窗口在远端画面中可见的 bug：在 showInactive() 显示窗口后重新应用 setContentProtection(true)（WDA_EXCLUDEFROMCAPTURE），确保远端控制画面正常可见且物理屏幕 100% 全黑遮蔽。' },
   { version: 'v0.4.59', date: '12-25', notes: '重构隐私屏全屏遮蔽机制：修复多屏/高分屏下未完整覆盖任务栏与菜单栏的问题，通过 enableLargerThanScreen、二次 setBounds 校准、display-metrics-changed 自适应重铺与 screen-saver 顶层置顶实现 100% 物理屏幕黑屏遮蔽。' },
   { version: 'v0.4.58', date: '12-25', notes: '修复 Windows 连接 macOS 被控端时首帧卡死（0fps）的问题：为 macOS VideoToolbox 硬编器补全 ForceKeyFrame 强制 IDR 关键帧参数与无输出自动回退 OpenH264 保护，并增加屏幕录制权限主动校验与引导。' },

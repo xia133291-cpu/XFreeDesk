@@ -273,9 +273,32 @@ mod imp {
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
 
-    static DISPLAY_RECTS: std::sync::Mutex<Vec<(i32, i32, i32, i32)>> = std::sync::Mutex::new(Vec::new());
+    use std::sync::atomic::{AtomicBool, Ordering};
 
-    pub fn init_input() {}
+    static DISPLAY_RECTS: std::sync::Mutex<Vec<(i32, i32, i32, i32)>> = std::sync::Mutex::new(Vec::new());
+    static LEFT_DOWN: AtomicBool = AtomicBool::new(false);
+    static RIGHT_DOWN: AtomicBool = AtomicBool::new(false);
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXIsProcessTrustedWithOptions(options: core_foundation::base::CFTypeRef) -> bool;
+    }
+
+    pub fn init_input() {
+        use core_foundation::base::TCFType;
+        use core_foundation::boolean::CFBoolean;
+        use core_foundation::dictionary::CFDictionary;
+        use core_foundation::string::CFString;
+        unsafe {
+            let k = CFString::new("AXTrustedCheckOptionPrompt");
+            let v = CFBoolean::true_value();
+            let dict = CFDictionary::from_CFType_pairs(&[(k.as_CFType(), v.as_CFType())]);
+            let trusted = AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef() as _);
+            if !trusted {
+                eprintln!("[input_mac] Accessibility permission not granted yet; prompted user.");
+            }
+        }
+    }
     pub fn set_display_rects(rects: Vec<(i32, i32, i32, i32)>) {
         if let Ok(mut guard) = DISPLAY_RECTS.lock() {
             *guard = rects;
@@ -324,16 +347,30 @@ mod imp {
     }
 
     pub fn execute(cmd: NativeInputCmd) {
-        let Ok(src) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else { return };
+        let Ok(src) = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
+            .or_else(|_| CGEventSource::new(CGEventSourceStateID::CombinedSessionState))
+            .or_else(|_| CGEventSource::new(CGEventSourceStateID::Private)) else { return };
         match cmd {
             NativeInputCmd::MouseMove { display_idx, x_norm, y_norm } => {
                 let pt = resolve_coords(display_idx, x_norm, y_norm);
-                if let Ok(ev) = CGEvent::new_mouse_event(src, CGEventType::MouseMoved, pt, CGMouseButton::Left) {
+                let ev_type = if LEFT_DOWN.load(Ordering::Relaxed) {
+                    CGEventType::LeftMouseDragged
+                } else if RIGHT_DOWN.load(Ordering::Relaxed) {
+                    CGEventType::RightMouseDragged
+                } else {
+                    CGEventType::MouseMoved
+                };
+                if let Ok(ev) = CGEvent::new_mouse_event(src, ev_type, pt, CGMouseButton::Left) {
                     ev.post(CGEventTapLocation::HID);
                 }
             }
             NativeInputCmd::MouseBtn { display_idx, button, down, x_norm, y_norm } => {
                 let pt = resolve_coords(display_idx, x_norm, y_norm);
+                if button == 0 {
+                    LEFT_DOWN.store(down, Ordering::Relaxed);
+                } else if button == 2 {
+                    RIGHT_DOWN.store(down, Ordering::Relaxed);
+                }
                 let (et, mb) = match (button, down) {
                     (2, true) => (CGEventType::RightMouseDown, CGMouseButton::Right),
                     (2, false) => (CGEventType::RightMouseUp, CGMouseButton::Right),

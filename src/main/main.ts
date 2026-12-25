@@ -1107,6 +1107,9 @@ ipcMain.handle('start-native-core', async (_ev, opts: {
     }, 6000);
 
     if (opts.mode === 'host') {
+      if (process.platform === 'darwin') {
+        try { systemPreferences.isTrustedAccessibilityClient(true); } catch { /* ignore */ }
+      }
       const allDisplays = screen.getAllDisplays();
       const ordered = (opts.displayIds && opts.displayIds.length > 0)
         ? opts.displayIds.map((id) => allDisplays.find((d) => String(d.id) === id)).filter((d): d is Electron.Display => Boolean(d))

@@ -1797,7 +1797,10 @@ async function startNativeViewer(wsPort: number): Promise<void> {
             }
           }
           const tDraw = performance.now();
-          ctx?.drawImage(frame, 0, 0, canvas.width, canvas.height);
+          if (ctx) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+          }
           frame.close();
           lastDecodeMs = Math.max(1, Math.round(performance.now() - tDraw + 2));
           nativeFrameCounter += 1;

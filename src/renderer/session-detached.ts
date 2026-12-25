@@ -53,7 +53,10 @@ async function startDetachedStream(): Promise<void> {
             canvas.width = frame.displayWidth;
             canvas.height = frame.displayHeight;
           }
-          ctx?.drawImage(frame, 0, 0, canvas.width, canvas.height);
+          if (ctx) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+          }
           frame.close();
         },
         error: () => {

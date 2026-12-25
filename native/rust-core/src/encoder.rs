@@ -242,17 +242,17 @@ fn convert_strip(
             let g11 = bgra[row1_off + sx1 + 1] as i32;
             let r11 = bgra[row1_off + sx1 + 2] as i32;
 
-            y_out[y_row0 + dx] = (((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16).clamp(0, 255) as u8;
-            y_out[y_row0 + dx + 1] = (((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16).clamp(0, 255) as u8;
-            y_out[y_row1 + dx] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16).clamp(0, 255) as u8;
-            y_out[y_row1 + dx + 1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16).clamp(0, 255) as u8;
+            y_out[y_row0 + dx] = (((47 * r00 + 157 * g00 + 16 * b00 + 128) >> 8) + 16).clamp(16, 235) as u8;
+            y_out[y_row0 + dx + 1] = (((47 * r01 + 157 * g01 + 16 * b01 + 128) >> 8) + 16).clamp(16, 235) as u8;
+            y_out[y_row1 + dx] = (((47 * r10 + 157 * g10 + 16 * b10 + 128) >> 8) + 16).clamp(16, 235) as u8;
+            y_out[y_row1 + dx + 1] = (((47 * r11 + 157 * g11 + 16 * b11 + 128) >> 8) + 16).clamp(16, 235) as u8;
 
             let r_avg = (r00 + r01 + r10 + r11 + 2) >> 2;
             let g_avg = (g00 + g01 + g10 + g11 + 2) >> 2;
             let b_avg = (b00 + b01 + b10 + b11 + 2) >> 2;
             let uv_idx = uv_row + (dx / 2);
-            u_out[uv_idx] = (((-38 * r_avg - 74 * g_avg + 112 * b_avg + 128) >> 8) + 128).clamp(0, 255) as u8;
-            v_out[uv_idx] = (((112 * r_avg - 94 * g_avg - 18 * b_avg + 128) >> 8) + 128).clamp(0, 255) as u8;
+            u_out[uv_idx] = (((-26 * r_avg - 86 * g_avg + 112 * b_avg + 128) >> 8) + 128).clamp(16, 240) as u8;
+            v_out[uv_idx] = (((112 * r_avg - 102 * g_avg - 10 * b_avg + 128) >> 8) + 128).clamp(16, 240) as u8;
         }
     }
 }
@@ -333,24 +333,35 @@ impl H264Encoder {
                 (&mut params as *mut openh264_sys2::SEncParamExt).cast(),
             ) == 0
             {
+                // Cap RC frame-rate budget at 60fps so idle/desktop frames get 2.4x more bits per frame for crisp text
+                let rc_fps = self.max_fps.min(60.0);
                 params.iUsageType = openh264_sys2::SCREEN_CONTENT_REAL_TIME;
                 params.iPicWidth = width as i32;
                 params.iPicHeight = height as i32;
                 params.iTargetBitrate = self.bitrate_bps as i32;
                 params.iMaxBitrate = self.bitrate_bps.saturating_mul(2) as i32;
                 params.iRCMode = openh264_sys2::RC_BITRATE_MODE;
-                params.fMaxFrameRate = self.max_fps;
+                params.fMaxFrameRate = rc_fps;
                 params.iComplexityMode = openh264_sys2::MEDIUM_COMPLEXITY;
                 params.eSpsPpsIdStrategy = openh264_sys2::CONSTANT_ID;
                 params.bEnableFrameSkip = false;
                 params.bEnableDenoise = false;
-                params.bEnableBackgroundDetection = false;
+                params.bEnableBackgroundDetection = true;
                 params.bEnableAdaptiveQuant = true;
+                params.bEnableLongTermReference = true;
+                params.iMinQp = 8;
+                params.iMaxQp = if self.bitrate_bps >= 30_000_000 {
+                    20
+                } else if self.bitrate_bps >= 15_000_000 {
+                    24
+                } else {
+                    30
+                };
                 params.iMultipleThreadIdc = self.threads;
                 params.iSpatialLayerNum = 1;
                 params.sSpatialLayers[0].iVideoWidth = width as i32;
                 params.sSpatialLayers[0].iVideoHeight = height as i32;
-                params.sSpatialLayers[0].fFrameRate = self.max_fps;
+                params.sSpatialLayers[0].fFrameRate = rc_fps;
                 params.sSpatialLayers[0].iSpatialBitrate = self.bitrate_bps as i32;
                 params.sSpatialLayers[0].iMaxSpatialBitrate = self.bitrate_bps.saturating_mul(2) as i32;
                 params.sSpatialLayers[0].sSliceArgument.uiSliceMode = openh264_sys2::SM_FIXEDSLCNUM_SLICE;

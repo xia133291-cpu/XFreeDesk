@@ -8,6 +8,7 @@ import {
   globalShortcut,
   ipcMain,
   Menu,
+  nativeImage,
   screen,
   shell,
   systemPreferences,
@@ -108,7 +109,11 @@ app.whenReady().then(async () => {
 
   try {
     const trayIcon = path.join(__dirname, '..', '..', 'assets', 'icon.png');
-    tray = new Tray(trayIcon);
+    const rawTray = nativeImage.createFromPath(trayIcon);
+    const finalTray = process.platform === 'darwin'
+      ? rawTray.resize({ width: 18, height: 18, quality: 'best' })
+      : rawTray;
+    tray = new Tray(finalTray);
     tray.setToolTip('XFreeDesk — 超清远程控制');
     tray.setContextMenu(
       Menu.buildFromTemplate([

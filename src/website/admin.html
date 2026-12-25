@@ -164,6 +164,11 @@
     tr:last-child td { border-bottom: none; }
     tr:hover td { background: rgba(49, 134, 255, 0.025); }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+    .loc-cell { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dl-sum-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+    .dl-sum-box { background: #f8fafd; border: 1px solid rgba(15,23,58,0.06); border-radius: 11px; padding: 10px 12px; }
+    .dl-sum-box span { display: block; font-size: 11px; color: var(--muted); }
+    .dl-sum-box strong { display: block; font-size: 18px; font-weight: 700; margin-top: 2px; color: var(--text); }
     .tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
     .tag.ok { background: var(--green-soft); color: #15803d; }
     .tag.blue { background: var(--blue-soft); color: var(--blue); }
@@ -332,18 +337,21 @@
         <!-- 4. 版本与访问 -->
         <section class="tab-page" id="tab-releases">
           <div class="page-head">
-            <div><h1>版本与访问</h1><p>客户端安装包下载统计与今日独立访客（1人/天=1次）记录。</p></div>
+            <div><h1>版本与访问</h1><p>客户端安装包下载分布与官网每日去重独立访客（1人/天=1次）。</p></div>
           </div>
-          <div class="grid-2">
+          <div class="grid-2" style="grid-template-columns: 1fr 1.25fr;">
             <div class="panel">
               <div class="panel-hd"><h3>安装包下载统计</h3><span id="verTag">-</span></div>
-              <div class="panel-body"><div class="rank-list" id="dlRankList"></div></div>
+              <div class="panel-body">
+                <div class="dl-sum-grid" id="dlSummaryGrid"></div>
+                <div class="rank-list" id="dlRankList"></div>
+              </div>
             </div>
             <div class="panel">
-              <div class="panel-hd"><h3>最近官网访客（按天去重）</h3><span id="uvMeta">今日 0 UV</span></div>
+              <div class="panel-hd"><h3>官网独立访客（每日去重）</h3><span id="uvMeta">今日 0 UV</span></div>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>时间</th><th>IP</th><th>归属地</th><th>状态</th></tr></thead>
+                  <thead><tr><th>最近访问</th><th>IP</th><th>归属地</th><th>当日访问</th></tr></thead>
                   <tbody id="uvBody"></tbody>
                 </table>
               </div>
@@ -499,27 +507,50 @@
     function renderReleasesAndUv() {
       const s = ov.summary;
       document.getElementById('verTag').textContent = ov.latestVersion ? `当前 v${ov.latestVersion}` : '-';
-      renderRank('dlRankList', s.downloadBreakdown, 'name', '暂无下载记录');
+      const dlRows = s.downloadBreakdown || [];
+      let winDl = 0;
+      let macDl = 0;
+      for (const r of dlRows) {
+        if (/\.dmg$/i.test(r.name)) macDl += Number(r.count || 0);
+        else if (/\.exe$/i.test(r.name)) winDl += Number(r.count || 0);
+      }
+      document.getElementById('dlSummaryGrid').innerHTML = `
+        <div class="dl-sum-box"><span>总下载次数</span><strong>${s.totalDownloads ?? 0}</strong></div>
+        <div class="dl-sum-box"><span>Windows 热门</span><strong>${winDl}</strong></div>
+        <div class="dl-sum-box"><span>macOS 热门</span><strong>${macDl}</strong></div>
+      `;
+      renderRank('dlRankList', dlRows.slice(0, 8), 'name', '暂无下载记录');
+
       document.getElementById('uvMeta').textContent = `今日 ${s.todayUniqueVisits ?? 0} UV · 累计 ${s.totalUniqueVisits ?? 0} UV`;
       const homeVisits = (s.recentVisits || []).filter((v) => v.path === '/');
-      const seen = new Set();
-      const firstSet = new WeakSet();
-      for (const v of [...homeVisits].reverse()) {
-        const k = `${dayKey(v.createdAt)}|${v.ip}`;
-        if (!seen.has(k)) { seen.add(k); firstSet.add(v); }
+      const todayKey = dayKey(Date.now());
+      const dedupMap = new Map();
+      for (const v of homeVisits) {
+        const dk = dayKey(v.createdAt);
+        const key = `${dk}|${v.ip}`;
+        const existing = dedupMap.get(key);
+        if (!existing) {
+          dedupMap.set(key, { ...v, dk, count: 1 });
+        } else {
+          existing.count += 1;
+          if (v.createdAt > existing.createdAt) existing.createdAt = v.createdAt;
+        }
       }
-      document.getElementById('uvBody').innerHTML = homeVisits.slice(0, 20).map((v) => `<tr>
-        <td>${fmtTime(v.createdAt)}</td>
-        <td class="mono">${esc(v.ip)}</td>
-        <td>${esc(v.location)}</td>
-        <td>${firstSet.has(v) ? '<span class="tag ok">计入 +1</span>' : '<span class="tag off">同日重复</span>'}</td>
-      </tr>`).join('') || '<tr><td colspan="4" class="empty">暂无访客</td></tr>';
+      const uniqueRows = Array.from(dedupMap.values()).slice(0, 20);
+      document.getElementById('uvBody').innerHTML = uniqueRows.map((v) => {
+        const isToday = v.dk === todayKey;
+        return `<tr>
+          <td>${fmtTime(v.createdAt)}</td>
+          <td class="mono">${esc(v.ip)}</td>
+          <td class="loc-cell" title="${esc(v.location)}">${esc(v.location)}</td>
+          <td>${isToday ? '<span class="tag ok">今日计入 +1</span>' : '<span class="tag off">历史 UV</span>'}${v.count > 1 ? ` <span style="color:var(--muted);font-size:11px">(${v.count}次)</span>` : ''}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="4" class="empty">暂无访客</td></tr>';
     }
 
     function renderAll() {
       const s = ov.summary;
-      const h = ov.serverHealth || {};
-      document.getElementById('serverMeta').innerHTML = `<span class="dot-on"></span>v${esc(ov.latestVersion || '-')} · ${h.dbMode === 'mysql' ? 'MySQL' : 'Memory'}`;
+      document.getElementById('serverMeta').innerHTML = `<span class="dot-on"></span>服务运行中 · 线上 v${esc(ov.latestVersion || '-')}`;
       document.getElementById('kpiTodayUv').textContent = String(s.todayUniqueVisits ?? 0);
       document.getElementById('kpiUvSub').textContent = `累计 ${s.totalUniqueVisits ?? 0} UV（1人/天=1次）`;
       document.getElementById('kpiOnline').textContent = String(ov.onlineCount ?? 0);

@@ -1338,7 +1338,7 @@ async fn main() {
                             if !idle_qoi_sent && last_change_at.elapsed() >= Duration::from_millis(180) {
                                 idle_qoi_sent = true;
                                 if let Some((qw, qh, qoi_bytes)) = capturer.encode_last_qoi() {
-                                    if qoi_bytes.len() <= 650_000 {
+                                    if qoi_bytes.len() <= 280_000 {
                                         let qid = qoi_seq;
                                         qoi_seq = qoi_seq.wrapping_add(1).max(1);
                                         let total = qoi_bytes.len().div_ceil(MAX_CHUNK_PAYLOAD).max(1) as u16;
@@ -1356,7 +1356,7 @@ async fn main() {
                                             p.extend_from_slice(&qoi_bytes[s..e]);
                                             pkts.push(p);
                                         }
-                                        let _ = frame_tx_cap.try_send((true, pkts));
+                                        let _ = frame_tx_cap.try_send((false, pkts));
                                     }
                                 }
                             }

@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.54';
+let localAppVersion = '0.4.55';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.55', date: '12-25', notes: '彻底修复画面操作几秒后卡死在 0fps 的 3 个隐患：1) 修复硬编回退至 OpenH264 时 configured_dims 未重置导致无法配置与缺少 IDR 关键帧的问题；2) 将 QOI 静态无损帧改为低延迟非阻塞 UDP 通道发送（限制 <=280KB），避免阻塞视频发送循环；3) 缩短异步 MFT GetEvent 超时避免线程卡顿。' },
   { version: 'v0.4.54', date: '12-25', notes: '文字锐度追平网易UU真彩 4:4:4 模式：1) 新增纯 Rust 高速 QOI 4:4:4 无损静态帧补偿（桌面停止变化 180ms 后自动补发一帧原像素 BGRA 无损画面，ClearType 字体、彩色小字与 Excel 细线 100% 像素级锐利无模糊）；2) 提升 GPU 硬编动态质量参数（Quality 94），兼顾动态流畅与静态真彩锐利。' },
   { version: 'v0.4.53', date: '12-25', notes: '修复 GPU 硬件编码在操作几下后卡死在 0fps 的问题：将 MediaFoundation 码率控制从 CBR 填充模式（每帧强行填充 83KB 导致 40Mbps 网络拥塞丢包卡死）改为 UnconstrainedVBR + Quality 88 动态高质量模式，静止/小幅度画面仅 76B–数KB，彻底消除网络拥塞与卡死并兼顾极速响应。' },
   { version: 'v0.4.52', date: '12-25', notes: '修复 Windows MediaFoundation 异步硬编 MFT 首帧卡住问题（通过 IMFMediaEventGenerator 正确处理 METransformNeedInput/METransformHaveOutput 并避免提前释放 MFT 对象），并经本地硬件编码冒烟测试验证首帧 IDR 与连续帧秒出。' },

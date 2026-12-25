@@ -283,7 +283,7 @@ impl HwH264EncoderWin {
                             }
                         }
                         Err(_) => {
-                            if t_wait.elapsed() > std::time::Duration::from_millis(500) {
+                            if t_wait.elapsed() > std::time::Duration::from_millis(80) {
                                 return Err("GetEvent(in) timeout".to_string());
                             }
                             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -350,7 +350,10 @@ impl HwH264EncoderWin {
                             }
                         }
                         Err(_) => {
-                            if t_wait.elapsed() > std::time::Duration::from_millis(200) {
+                            if self.pending_need_input > 0 && t_wait.elapsed() > std::time::Duration::from_millis(12) {
+                                break;
+                            }
+                            if t_wait.elapsed() > std::time::Duration::from_millis(50) {
                                 break;
                             }
                             std::thread::sleep(std::time::Duration::from_millis(1));

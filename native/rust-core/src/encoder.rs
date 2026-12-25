@@ -420,6 +420,8 @@ impl H264Encoder {
                         Err(e) => {
                             eprintln!("[hw_encoder_win] fallback to OpenH264: {e}");
                             self.hw_failed = true;
+                            self.configured_dims = None;
+                            self.encoder.force_intra_frame();
                         }
                     }
                 }
@@ -447,6 +449,8 @@ impl H264Encoder {
                         Err(e) => {
                             eprintln!("[hw_encoder_mac] fallback to OpenH264: {e}");
                             self.hw_failed = true;
+                            self.configured_dims = None;
+                            self.encoder.force_intra_frame();
                         }
                     }
                 }
@@ -463,6 +467,8 @@ impl H264Encoder {
                             eprintln!("[hw_encoder_mac] encode err, fallback to OpenH264: {e}");
                             self.hw_mac = None;
                             self.hw_failed = true;
+                            self.configured_dims = None;
+                            self.encoder.force_intra_frame();
                         }
                     }
                 }
@@ -476,6 +482,8 @@ impl H264Encoder {
                             eprintln!("[hw_encoder_win] encode err, fallback to OpenH264: {e}");
                             self.hw_win = None;
                             self.hw_failed = true;
+                            self.configured_dims = None;
+                            self.encoder.force_intra_frame();
                         }
                     }
                 }
@@ -500,6 +508,8 @@ impl H264Encoder {
                         Err(e) => {
                             eprintln!("[hw_encoder_mac] fallback to OpenH264: {e}");
                             self.hw_failed = true;
+                            self.configured_dims = None;
+                            self.encoder.force_intra_frame();
                         }
                     }
                 }
@@ -516,6 +526,8 @@ impl H264Encoder {
                             eprintln!("[hw_encoder_mac] encode err, fallback to OpenH264: {e}");
                             self.hw_mac = None;
                             self.hw_failed = true;
+                            self.configured_dims = None;
+                            self.encoder.force_intra_frame();
                         }
                     }
                 }

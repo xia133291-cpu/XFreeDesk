@@ -2,6 +2,15 @@
 
 use crate::encoder::I420Frame;
 use core_graphics::display::CGDisplay;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+static SCREEN_PROMPTED: AtomicBool = AtomicBool::new(false);
 
 pub struct CaptureOutput {
     pub changed: bool,
@@ -22,6 +31,11 @@ impl MacCapturer {
     }
 
     pub fn new_at(display_index: usize, target_x: Option<i32>, target_y: Option<i32>) -> Result<Self, String> {
+        unsafe {
+            if !CGPreflightScreenCaptureAccess() && !SCREEN_PROMPTED.swap(true, Ordering::Relaxed) {
+                let _ = CGRequestScreenCaptureAccess();
+            }
+        }
         let displays = CGDisplay::active_displays().map_err(|e| format!("active_displays: {e:?}"))?;
         if displays.is_empty() {
             return Err("No active macOS displays".to_string());

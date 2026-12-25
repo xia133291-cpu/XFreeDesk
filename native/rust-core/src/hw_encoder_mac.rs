@@ -3,6 +3,7 @@
 use crate::encoder::{EncodedPacket, I420Frame};
 use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
+use core_foundation::dictionary::CFDictionary;
 use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
 use std::ffi::c_void;
@@ -192,6 +193,7 @@ pub struct HwH264EncoderMac {
     height: usize,
     fps: i32,
     frame_idx: i64,
+    consecutive_empty: u32,
 }
 
 unsafe impl Send for HwH264EncoderMac {}
@@ -248,7 +250,7 @@ impl HwH264EncoderMac {
             set_bool("RealTime", true);
             set_bool("AllowFrameReordering", false);
             set_i32("AverageBitRate", bitrate_bps as i32);
-            set_i32("MaxKeyFrameInterval", fps_i32 * 10);
+            set_i32("MaxKeyFrameInterval", fps_i32 * 2);
             set_i32("ExpectedFrameRate", fps_i32);
             set_str("ProfileLevel", "H264_High_AutoLevel");
             VTCompressionSessionPrepareToEncodeFrames(session);
@@ -260,10 +262,11 @@ impl HwH264EncoderMac {
             height,
             fps: fps_i32,
             frame_idx: 0,
+            consecutive_empty: 0,
         })
     }
 
-    pub fn encode(&mut self, yuv: &I420Frame, _force_idr: bool) -> Result<Option<EncodedPacket>, String> {
+    pub fn encode(&mut self, yuv: &I420Frame, force_idr: bool) -> Result<Option<EncodedPacket>, String> {
         if yuv.width != self.width || yuv.height != self.height {
             return Err("dimension changed".to_string());
         }
@@ -312,16 +315,29 @@ impl HwH264EncoderMac {
             let dur = CMTime { value: 1, timescale: self.fps, flags: 1, epoch: 0 };
             self.frame_idx += 1;
 
+            let frame_props_dict = if force_idr {
+                let k = CFString::new("ForceKeyFrame");
+                let v = CFBoolean::true_value();
+                Some(CFDictionary::from_CFType_pairs(&[(k.as_CFType(), v.as_CFType())]))
+            } else {
+                None
+            };
+            let frame_props_ref = frame_props_dict
+                .as_ref()
+                .map(|d| d.as_concrete_TypeRef() as CFTypeRef)
+                .unwrap_or(std::ptr::null());
+
             let mut flags = 0u32;
             let est = VTCompressionSessionEncodeFrame(
                 self.session,
                 pb,
                 pts,
                 dur,
-                std::ptr::null(),
+                frame_props_ref,
                 std::ptr::null_mut(),
                 &mut flags,
             );
+            drop(frame_props_dict);
             CVPixelBufferRelease(pb);
             if est != 0 {
                 return Err(format!("VTCompressionSessionEncodeFrame failed: {est}"));
@@ -330,6 +346,7 @@ impl HwH264EncoderMac {
 
             if let Ok(mut g) = self.out_slot.lock() {
                 if let Some((data, is_keyframe)) = g.take() {
+                    self.consecutive_empty = 0;
                     return Ok(Some(EncodedPacket {
                         data,
                         is_keyframe,
@@ -337,6 +354,10 @@ impl HwH264EncoderMac {
                         height: self.height as u16,
                     }));
                 }
+            }
+            self.consecutive_empty += 1;
+            if self.consecutive_empty >= 5 {
+                return Err("VideoToolbox produced no output for 5 consecutive frames".to_string());
             }
             Ok(None)
         }

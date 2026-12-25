@@ -430,51 +430,7 @@ impl H264Encoder {
                     match hw.encode(yuv, idr) {
                         Ok(res) => {
                             if res.is_some() {
-                                #[cfg(target_os = "macos")]
-        {
-            if !self.hw_failed {
-                if self.hw_mac.is_none() || self.configured_dims != Some(dims) {
-                    self.hw_mac = None;
-                    match crate::hw_encoder_mac::HwH264EncoderMac::new(
-                        yuv.width,
-                        yuv.height,
-                        self.bitrate_bps,
-                        self.max_fps,
-                    ) {
-                        Ok(hw) => {
-                            self.hw_mac = Some(hw);
-                            self.configured_dims = Some(dims);
-                            self.pending_force_idr = true;
-                        }
-                        Err(e) => {
-                            eprintln!("[hw_encoder_mac] fallback to OpenH264: {e}");
-                            self.hw_failed = true;
-                            self.configured_dims = None;
-                            self.encoder.force_intra_frame();
-                        }
-                    }
-                }
-                if let Some(hw) = &mut self.hw_mac {
-                    let idr = self.pending_force_idr;
-                    match hw.encode(yuv, idr) {
-                        Ok(res) => {
-                            if res.is_some() {
                                 self.pending_force_idr = false;
-                            }
-                            return Ok(res);
-                        }
-                        Err(e) => {
-                            eprintln!("[hw_encoder_mac] encode err, fallback to OpenH264: {e}");
-                            self.hw_mac = None;
-                            self.hw_failed = true;
-                            self.configured_dims = None;
-                            self.encoder.force_intra_frame();
-                        }
-                    }
-                }
-            }
-        }
-        self.pending_force_idr = false;
                             }
                             return Ok(res);
                         }

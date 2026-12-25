@@ -87,7 +87,6 @@ mod imp {
 
             let abs_x = (((px - vx) as f64 * 65535.0) / (vw - 1) as f64).round() as i32;
             let abs_y = (((py - vy) as f64 * 65535.0) / (vh - 1) as f64).round() as i32;
-            let _ = SetCursorPos(px, py);
 
             let mut inp = INPUT::default();
             inp.r#type = INPUT_MOUSE;

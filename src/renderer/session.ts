@@ -1681,15 +1681,47 @@ function bindNativeCanvasEvents(canvas: HTMLCanvasElement): void {
   if (nativeCanvasBound) return;
   nativeCanvasBound = true;
   let lastMoveAt = 0;
+  let pendingMoveCoords: { xNorm: number; yNorm: number } | null = null;
+  let pendingMoveTimer: number | null = null;
+
+  const flushPendingMove = () => {
+    pendingMoveTimer = null;
+    if (!pendingMoveCoords) return;
+    if (!nativeWs || nativeWs.readyState !== WebSocket.OPEN) {
+      pendingMoveCoords = null;
+      return;
+    }
+    const coords = pendingMoveCoords;
+    pendingMoveCoords = null;
+    lastMoveAt = performance.now();
+    nativeWs.send(JSON.stringify({
+      type: 'mouse-move',
+      display_idx: getActiveNativeDisplayIdx(),
+      xNorm: coords.xNorm,
+      yNorm: coords.yNorm,
+    }));
+  };
 
   canvas.addEventListener('mousemove', (e) => {
     if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     if (!nativeWs || nativeWs.readyState !== WebSocket.OPEN) return;
-    const now = performance.now();
-    if (now - lastMoveAt < 8) return;
-    lastMoveAt = now;
     const coords = getNormalizedCanvasCoords(canvas, e);
     if (!coords) return;
+    const now = performance.now();
+    const elapsed = now - lastMoveAt;
+    if (elapsed < 8) {
+      pendingMoveCoords = coords;
+      if (pendingMoveTimer === null) {
+        pendingMoveTimer = window.setTimeout(flushPendingMove, Math.max(1, 8 - elapsed));
+      }
+      return;
+    }
+    if (pendingMoveTimer !== null) {
+      clearTimeout(pendingMoveTimer);
+      pendingMoveTimer = null;
+    }
+    pendingMoveCoords = null;
+    lastMoveAt = now;
     nativeWs.send(JSON.stringify({
       type: 'mouse-move',
       display_idx: getActiveNativeDisplayIdx(),

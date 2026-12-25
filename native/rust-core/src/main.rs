@@ -350,6 +350,40 @@ async fn main() {
     let viewer_offered_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let rt_handle = tokio::runtime::Handle::current();
 
+    // Dedicated OS input thread with MouseMove coalescing so SendInput/CGEvent never stalls UDP recv
+    let host_input_tx: Option<std::sync::mpsc::SyncSender<NativeInputCmd>> = if is_host {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<NativeInputCmd>(512);
+        std::thread::spawn(move || {
+            let mut pending: Option<NativeInputCmd> = None;
+            loop {
+                let first = match pending.take() {
+                    Some(cmd) => cmd,
+                    None => match rx.recv() {
+                        Ok(cmd) => cmd,
+                        Err(_) => break,
+                    },
+                };
+                if matches!(first, NativeInputCmd::MouseMove { .. }) {
+                    let mut latest_move = first;
+                    while let Ok(next) = rx.try_recv() {
+                        if matches!(next, NativeInputCmd::MouseMove { .. }) {
+                            latest_move = next;
+                        } else {
+                            pending = Some(next);
+                            break;
+                        }
+                    }
+                    input::execute(latest_move);
+                } else {
+                    input::execute(first);
+                }
+            }
+        });
+        Some(tx)
+    } else {
+        None
+    };
+
     // Recent frame packets cache on host for instant NACK retransmit (data chunks indexed by chunk_idx)
     let frame_cache: Arc<Mutex<VecDeque<(u32, Vec<Vec<u8>>)>>> = Arc::new(Mutex::new(VecDeque::with_capacity(48)));
 
@@ -435,7 +469,9 @@ async fn main() {
                         if std::env::var_os("XFREE_DEBUG").is_some() {
                             eprintln!("[host] MouseMove d={} x={:.3} y={:.3}", d_idx, x_norm, y_norm);
                         }
-                        input::execute(NativeInputCmd::MouseMove { display_idx: d_idx, x_norm, y_norm });
+                        if let Some(tx) = &host_input_tx {
+                            let _ = tx.try_send(NativeInputCmd::MouseMove { display_idx: d_idx, x_norm, y_norm });
+                        }
                     }
                     x if x == InnerMsgType::MouseBtn as u8 && body.len() >= 11 => {
                         let d_idx = body[0];
@@ -443,23 +479,31 @@ async fn main() {
                         let down = body[2] != 0;
                         let x_norm = f32::from_le_bytes([body[3], body[4], body[5], body[6]]);
                         let y_norm = f32::from_le_bytes([body[7], body[8], body[9], body[10]]);
-                        input::execute(NativeInputCmd::MouseBtn { display_idx: d_idx, button, down, x_norm, y_norm });
+                        if let Some(tx) = &host_input_tx {
+                            let _ = tx.try_send(NativeInputCmd::MouseBtn { display_idx: d_idx, button, down, x_norm, y_norm });
+                        }
                     }
                     x if x == InnerMsgType::MouseWheel as u8 && body.len() >= 2 => {
                         let dy = i16::from_le_bytes([body[0], body[1]]);
-                        input::execute(NativeInputCmd::MouseWheel { delta_y: dy });
+                        if let Some(tx) = &host_input_tx {
+                            let _ = tx.try_send(NativeInputCmd::MouseWheel { delta_y: dy });
+                        }
                     }
                     x if x == InnerMsgType::KeyEvent as u8 && body.len() >= 2 => {
                         let down = body[0] != 0;
                         let len = body[1] as usize;
                         if body.len() >= 2 + len {
                             if let Ok(code) = std::str::from_utf8(&body[2..2 + len]) {
-                                input::execute(NativeInputCmd::Key { code: code.to_string(), down });
+                                if let Some(tx) = &host_input_tx {
+                                    let _ = tx.try_send(NativeInputCmd::Key { code: code.to_string(), down });
+                                }
                             }
                         }
                     }
                     x if x == InnerMsgType::Shortcut as u8 && !body.is_empty() => {
-                        input::execute(NativeInputCmd::Shortcut { id: body[0] });
+                        if let Some(tx) = &host_input_tx {
+                            let _ = tx.try_send(NativeInputCmd::Shortcut { id: body[0] });
+                        }
                     }
                     x if x == InnerMsgType::ClipboardText as u8 && !body.is_empty() => {
                         if let Ok(text) = std::str::from_utf8(body) {
@@ -1013,8 +1057,30 @@ async fn main() {
             *g = Some(in_tx.clone());
         }
         tokio::spawn(async move {
-            while let Some(pkt) = in_rx.recv().await {
-                tr_ws.send_inner(&pkt).await;
+            let mut pending_pkt: Option<Vec<u8>> = None;
+            loop {
+                let pkt = match pending_pkt.take() {
+                    Some(p) => p,
+                    None => match in_rx.recv().await {
+                        Some(p) => p,
+                        None => break,
+                    },
+                };
+                // Coalesce queued MouseMove packets so rapid cursor motion never delays clicks/keys
+                if pkt.first().copied() == Some(InnerMsgType::MouseMove as u8) {
+                    let mut latest_move = pkt;
+                    while let Ok(next) = in_rx.try_recv() {
+                        if next.first().copied() == Some(InnerMsgType::MouseMove as u8) {
+                            latest_move = next;
+                        } else {
+                            pending_pkt = Some(next);
+                            break;
+                        }
+                    }
+                    tr_ws.send_inner(&latest_move).await;
+                } else {
+                    tr_ws.send_inner(&pkt).await;
+                }
             }
         });
 

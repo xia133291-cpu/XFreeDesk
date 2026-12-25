@@ -30,6 +30,7 @@ pub enum InnerMsgType {
     VideoChunkEx = 0x25,
     VideoFecEx = 0x26,
     KeyframeReqEx = 0x27,
+    LosslessChunk = 0x28,
     MouseMove = 0x30,
     MouseBtn = 0x31,
     MouseWheel = 0x32,

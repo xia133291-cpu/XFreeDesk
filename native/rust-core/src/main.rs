@@ -1,6 +1,7 @@
 mod encoder;
 mod input;
 mod protocol;
+mod qoi;
 mod transport;
 
 #[cfg(target_os = "windows")]
@@ -361,6 +362,8 @@ async fn main() {
         last_kf_req: Instant::now() - Duration::from_secs(1),
     }));
     let extra_reorder_states: Arc<Mutex<HashMap<u8, ViewerReorderState>>> = Arc::new(Mutex::new(HashMap::new()));
+    let lossless_rx_state: Arc<Mutex<(u32, u16, u16, u16, BTreeMap<u16, Vec<u8>>)>> =
+        Arc::new(Mutex::new((0, 0, 0, 0, BTreeMap::new())));
     let extra_host_streams: Arc<Mutex<HashMap<u8, (Arc<AtomicBool>, Arc<AtomicBool>)>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let (frame_tx, mut frame_rx) = mpsc::channel::<(bool, Vec<Vec<u8>>)>(64);
@@ -394,8 +397,10 @@ async fn main() {
     let ws_clients_cb = ws_clients.clone();
     let reorder_rx = reorder_state.clone();
     let extra_reorder_rx = extra_reorder_states.clone();
+    let lossless_rx = lossless_rx_state.clone();
     let extra_host_rx = extra_host_streams.clone();
     let frame_tx_extra_rx = frame_tx.clone();
+    let frame_tx_cap = frame_tx.clone();
     let shut_extra_rx = shutdown.clone();
     let br_extra_rx = target_bitrate.clone();
     let fps_extra_rx = target_fps.clone();
@@ -830,6 +835,39 @@ async fn main() {
                             broadcast_ws(&ws_clients_cb, Some(255), Message::Binary(pkt));
                         }
                     }
+                    x if x == InnerMsgType::LosslessChunk as u8 && body.len() >= 12 => {
+                        let fid = u32::from_le_bytes([body[0], body[1], body[2], body[3]]);
+                        let cidx = u16::from_le_bytes([body[4], body[5]]);
+                        let total = u16::from_le_bytes([body[6], body[7]]);
+                        let width = u16::from_le_bytes([body[8], body[9]]);
+                        let height = u16::from_le_bytes([body[10], body[11]]);
+                        let slice = &body[12..];
+                        if total > 0 {
+                            let mut assembled: Option<Vec<u8>> = None;
+                            if let Ok(mut st) = lossless_rx.lock() {
+                                if fid != st.0 {
+                                    *st = (fid, total, width, height, BTreeMap::new());
+                                }
+                                st.4.entry(cidx).or_insert_with(|| slice.to_vec());
+                                if st.4.len() >= st.1 as usize {
+                                    let total_len: usize = st.4.values().map(|v| v.len()).sum();
+                                    let mut msg = Vec::with_capacity(5 + total_len);
+                                    msg.push(0x02);
+                                    msg.extend_from_slice(&st.2.to_le_bytes());
+                                    msg.extend_from_slice(&st.3.to_le_bytes());
+                                    for c in st.4.values() {
+                                        msg.extend_from_slice(c);
+                                    }
+                                    st.4.clear();
+                                    assembled = Some(msg);
+                                }
+                            }
+                            if let Some(pkt) = assembled {
+                                let _ = viewer_out_rx_cb.try_send(Message::Binary(pkt.clone()));
+                                broadcast_ws(&ws_clients_cb, Some(255), Message::Binary(pkt));
+                            }
+                        }
+                    }
                     x if x == InnerMsgType::CursorUpdate as u8 => {
                         if let Ok(shape) = std::str::from_utf8(body) {
                             let json = serde_json::json!({ "type": "cursor", "shape": shape }).to_string();
@@ -1247,6 +1285,9 @@ async fn main() {
 
             let mut last_cursor = String::new();
             let mut last_yuv: Option<I420Frame> = None;
+            let mut last_change_at = Instant::now();
+            let mut idle_qoi_sent = false;
+            let mut qoi_seq = 1u32;
 
             while !shut_cap.load(Ordering::Relaxed) {
                 let cur_cap_fps = fps_cap.load(Ordering::Relaxed).clamp(15, 144);
@@ -1258,6 +1299,7 @@ async fn main() {
                     if let Ok(new_cap) = PlatformCapturer::new_at(idx, rect.map(|r| r.0), rect.map(|r| r.1)) {
                         capturer = new_cap;
                         last_yuv = None;
+                        idle_qoi_sent = false;
                         force_idr_cap.store(true, Ordering::Relaxed);
                     }
                 }
@@ -1276,6 +1318,8 @@ async fn main() {
                         }
                         if cap_out.changed {
                             cap_ms_ref.store(t0.elapsed().as_millis() as u32, Ordering::Relaxed);
+                            last_change_at = Instant::now();
+                            idle_qoi_sent = false;
                             last_yuv = Some(yuv.clone());
                             slot_cap.publish(yuv);
                         } else if force_idr_cap.load(Ordering::Relaxed) {
@@ -1291,6 +1335,31 @@ async fn main() {
                             continue;
                         } else {
                             slot_cap.recycle(yuv);
+                            if !idle_qoi_sent && last_change_at.elapsed() >= Duration::from_millis(180) {
+                                idle_qoi_sent = true;
+                                if let Some((qw, qh, qoi_bytes)) = capturer.encode_last_qoi() {
+                                    if qoi_bytes.len() <= 650_000 {
+                                        let qid = qoi_seq;
+                                        qoi_seq = qoi_seq.wrapping_add(1).max(1);
+                                        let total = qoi_bytes.len().div_ceil(MAX_CHUNK_PAYLOAD).max(1) as u16;
+                                        let mut pkts = Vec::with_capacity(total as usize);
+                                        for cidx in 0..total {
+                                            let s = cidx as usize * MAX_CHUNK_PAYLOAD;
+                                            let e = ((cidx as usize + 1) * MAX_CHUNK_PAYLOAD).min(qoi_bytes.len());
+                                            let mut p = Vec::with_capacity(13 + (e - s));
+                                            p.push(InnerMsgType::LosslessChunk as u8);
+                                            p.extend_from_slice(&qid.to_le_bytes());
+                                            p.extend_from_slice(&cidx.to_le_bytes());
+                                            p.extend_from_slice(&total.to_le_bytes());
+                                            p.extend_from_slice(&qw.to_le_bytes());
+                                            p.extend_from_slice(&qh.to_le_bytes());
+                                            p.extend_from_slice(&qoi_bytes[s..e]);
+                                            pkts.push(p);
+                                        }
+                                        let _ = frame_tx_cap.try_send((true, pkts));
+                                    }
+                                }
+                            }
                             continue;
                         }
                     }

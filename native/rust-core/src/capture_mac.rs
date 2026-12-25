@@ -11,6 +11,9 @@ pub struct CaptureOutput {
 pub struct MacCapturer {
     display_index: usize,
     display_ids: Vec<u32>,
+    last_bgra: Vec<u8>,
+    last_w: usize,
+    last_h: usize,
 }
 
 impl MacCapturer {
@@ -36,6 +39,9 @@ impl MacCapturer {
         Ok(Self {
             display_index: resolved_idx,
             display_ids: displays,
+            last_bgra: Vec::new(),
+            last_w: 0,
+            last_h: 0,
         })
     }
 
@@ -62,11 +68,36 @@ impl MacCapturer {
         let data = img.data();
         let bytes = data.bytes();
         let downscale = w > 2200;
+        if w <= 3840 && h <= 2160 && bpr >= w * 4 {
+            let tight_stride = w * 4;
+            let tight_len = tight_stride * h;
+            if self.last_bgra.len() != tight_len {
+                self.last_bgra.resize(tight_len, 0);
+            }
+            for r in 0..h {
+                self.last_bgra[r * tight_stride..(r + 1) * tight_stride]
+                    .copy_from_slice(&bytes[r * bpr..r * bpr + tight_stride]);
+            }
+            self.last_w = w;
+            self.last_h = h;
+        }
         yuv.fill_from_bgra(bytes, bpr, w, h, downscale);
         Ok(CaptureOutput {
             changed: true,
             pointer_hw_visible: true,
         })
+    }
+
+    pub fn encode_last_qoi(&self) -> Option<(u16, u16, Vec<u8>)> {
+        if self.last_w == 0 || self.last_h == 0 || self.last_bgra.len() < self.last_w * self.last_h * 4 {
+            return None;
+        }
+        let qoi = crate::qoi::encode_bgra(&self.last_bgra, self.last_w * 4, self.last_w, self.last_h);
+        if qoi.is_empty() {
+            None
+        } else {
+            Some((self.last_w as u16, self.last_h as u16, qoi))
+        }
     }
 }
 

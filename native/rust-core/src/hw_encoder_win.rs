@@ -161,10 +161,10 @@ impl HwH264EncoderWin {
             if let Some(api) = &codec_api {
                 let v_true = RawVariant::from_bool(true);
                 let _ = api.set_value(&CODECAPI_AV_LOW_LATENCY_MODE, &v_true);
-                // Use UnconstrainedVBR (2) + Quality (88) so static frames don't emit 83KB CBR filler padding
+                // Use UnconstrainedVBR (2) + Quality (94) so static frames stay tiny (~76B) while motion & text stay sharp
                 let v_vbr = RawVariant::from_u32(2); // eAVEncCommonRateControlMode_UnconstrainedVBR
                 let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_RATE_CONTROL_MODE, &v_vbr);
-                let v_q = RawVariant::from_u32(88);
+                let v_q = RawVariant::from_u32(94);
                 let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_QUALITY, &v_q);
                 let v_br = RawVariant::from_u32(bitrate_bps);
                 let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_MEAN_BIT_RATE, &v_br);

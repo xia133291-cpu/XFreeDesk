@@ -1746,6 +1746,64 @@ function bindNativeCanvasEvents(canvas: HTMLCanvasElement): void {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
+function renderLosslessQoiToCanvas(
+  qoi: Uint8Array,
+  w: number,
+  h: number,
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D | null
+): void {
+  if (!ctx || w <= 0 || h <= 0 || qoi.length < 22) return;
+  if (qoi[0] !== 0x71 || qoi[1] !== 0x6f || qoi[2] !== 0x69 || qoi[3] !== 0x66) return; // "qoif"
+  const totalPixels = w * h;
+  const rgba = new Uint8ClampedArray(totalPixels * 4);
+  const index = new Uint8Array(64 * 4);
+  let pr = 0, pg = 0, pb = 0, pa = 255;
+  let run = 0;
+  let p = 14;
+  const end = qoi.length - 8;
+  for (let px = 0; px < totalPixels; px++) {
+    if (run > 0) {
+      run--;
+    } else if (p < end) {
+      const b1 = qoi[p++];
+      if (b1 === 0xfe) {
+        pr = qoi[p++]; pg = qoi[p++]; pb = qoi[p++];
+      } else if (b1 === 0xff) {
+        pr = qoi[p++]; pg = qoi[p++]; pb = qoi[p++]; pa = qoi[p++];
+      } else if ((b1 & 0xc0) === 0x00) {
+        const idx = b1 * 4;
+        pr = index[idx]; pg = index[idx + 1]; pb = index[idx + 2]; pa = index[idx + 3];
+      } else if ((b1 & 0xc0) === 0x40) {
+        pr = (pr + ((b1 >> 4) & 0x03) - 2) & 0xff;
+        pg = (pg + ((b1 >> 2) & 0x03) - 2) & 0xff;
+        pb = (pb + (b1 & 0x03) - 2) & 0xff;
+      } else if ((b1 & 0xc0) === 0x80) {
+        const b2 = qoi[p++];
+        const vg = (b1 & 0x3f) - 32;
+        pr = (pr + vg - 8 + ((b2 >> 4) & 0x0f)) & 0xff;
+        pg = (pg + vg) & 0xff;
+        pb = (pb + vg - 8 + (b2 & 0x0f)) & 0xff;
+      } else {
+        run = b1 & 0x3f;
+      }
+      const idx = ((pr * 3 + pg * 5 + pb * 7 + pa * 11) & 63) * 4;
+      index[idx] = pr; index[idx + 1] = pg; index[idx + 2] = pb; index[idx + 3] = pa;
+    }
+    const out = px * 4;
+    rgba[out] = pr;
+    rgba[out + 1] = pg;
+    rgba[out + 2] = pb;
+    rgba[out + 3] = pa;
+  }
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+    nativeVideoSize = { width: w, height: h };
+  }
+  ctx.putImageData(new ImageData(rgba, w, h), 0, 0);
+}
+
 async function startNativeViewer(wsPort: number): Promise<void> {
   currentNativeWsPort = wsPort;
   if (nativeWs) { try { nativeWs.close(); } catch { /* ignore */ } nativeWs = null; }
@@ -1899,6 +1957,12 @@ async function startNativeViewer(wsPort: number): Promise<void> {
     }
 
     const buf = new Uint8Array(ev.data as ArrayBuffer);
+    if (buf.byteLength >= 19 && buf[0] === 0x02) {
+      const w = buf[1] | (buf[2] << 8);
+      const h = buf[3] | (buf[4] << 8);
+      renderLosslessQoiToCanvas(buf.subarray(5), w, h, canvas, ctx);
+      return;
+    }
     if (buf.byteLength <= 9 || buf[0] !== 0x01) return;
     const isKey = buf[1] !== 0;
     const payload = buf.subarray(9);

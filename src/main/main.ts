@@ -323,9 +323,12 @@ function showPrivacyScreen(opts: { style?: string; customText?: string; customIm
       win.setBounds(b);
       win.setAlwaysOnTop(true, 'screen-saver', 1);
       win.showInactive();
-      // Re-apply bounds after show to override Windows workArea/taskbar clamping on mixed-DPI displays
+      // Re-apply content protection & bounds after show so DWM WDA_EXCLUDEFROMCAPTURE
+      // takes effect on the visible HWND and overrides Windows workArea/taskbar clamping.
+      win.setContentProtection(true);
       setTimeout(() => {
         if (!win.isDestroyed()) {
+          win.setContentProtection(true);
           win.setBounds(b);
           win.setAlwaysOnTop(true, 'screen-saver', 1);
         }

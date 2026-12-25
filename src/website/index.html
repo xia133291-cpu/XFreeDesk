@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="/website.css" />
 </head>
 <body>
-  <header class="nav-header">
+  <canvas id="agyDotCanvas" class="agy-dot-canvas" aria-hidden="true"></canvas>
+  <header class="nav-header" id="navHeader">
     <div class="nav-inner">
       <a href="#top" class="brand">
         <img src="/freedesk-logo.svg" alt="XFreeDesk" class="brand-logo" />
@@ -399,6 +400,64 @@
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons();
     }
+
+    // 顶栏滚动毛玻璃切换（与 Antigravity 官网一致）
+    const navHeader = document.getElementById('navHeader');
+    const syncNavScroll = () => {
+      if (navHeader) navHeader.classList.toggle('scrolled', window.scrollY > 12);
+    };
+    window.addEventListener('scroll', syncNavScroll, { passive: true });
+    syncNavScroll();
+
+    // 绘制 Antigravity 官网同款右上角与左下角弧形白色点阵光环
+    (() => {
+      const canvas = document.getElementById('agyDotCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      function drawDotArcs() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const renderCornerCluster = (cx, cy, maxR, startDeg, endDeg) => {
+          const ringStep = 14;
+          const minR = maxR * 0.24;
+          for (let r = minR; r <= maxR; r += ringStep) {
+            const normR = (r - minR) / (maxR - minR);
+            const fade = Math.sin(normR * Math.PI);
+            const alpha = 0.08 + fade * 0.34;
+            const dotR = 1.2 + fade * 1.45;
+            const arcStep = 16 / r;
+            const startRad = (startDeg * Math.PI) / 180;
+            const endRad = (endDeg * Math.PI) / 180;
+            for (let a = startRad; a <= endRad; a += arcStep) {
+              const x = cx + Math.cos(a) * r;
+              const y = cy + Math.sin(a) * r;
+              if (x < -10 || x > w + 10 || y < -10 || y > h + 10) continue;
+              ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+              ctx.beginPath();
+              ctx.arc(x, y, dotR, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        };
+
+        const radius = Math.max(w, h) * 0.56;
+        // 右上角点阵弧
+        renderCornerCluster(w * 0.96, -h * 0.06, radius, 88, 192);
+        // 左下角点阵弧
+        renderCornerCluster(w * 0.02, h * 1.04, radius * 0.88, -88, 12);
+      }
+
+      drawDotArcs();
+      window.addEventListener('resize', drawDotArcs, { passive: true });
+    })();
 
     const swMap = {
       devices: 'swPanelDevices',

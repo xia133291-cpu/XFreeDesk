@@ -55,6 +55,7 @@ impl RawVariant {
 const CODECAPI_AV_LOW_LATENCY_MODE: GUID = GUID::from_u128(0x9c27891a_ed7a_40e1_88e8_b22727a024ee);
 const CODECAPI_AV_ENC_COMMON_RATE_CONTROL_MODE: GUID = GUID::from_u128(0x1c0608e9_370c_4710_8a58_cb6181c42423);
 const CODECAPI_AV_ENC_COMMON_MEAN_BIT_RATE: GUID = GUID::from_u128(0xf7222374_2144_4815_b550_a37f8e12ee52);
+const CODECAPI_AV_ENC_COMMON_QUALITY: GUID = GUID::from_u128(0xfcbf57a3_7ea5_4b0c_9644_69b40c39c691);
 const CODECAPI_AV_ENC_MPV_GOP_SIZE: GUID = GUID::from_u128(0x95f31b26_95a4_41aa_9303_246a7fc6eef1);
 const CODECAPI_AV_ENC_VIDEO_FORCE_KEY_FRAME: GUID = GUID::from_u128(0x398c1b98_8353_475a_9ef2_8f265d260345);
 
@@ -160,8 +161,11 @@ impl HwH264EncoderWin {
             if let Some(api) = &codec_api {
                 let v_true = RawVariant::from_bool(true);
                 let _ = api.set_value(&CODECAPI_AV_LOW_LATENCY_MODE, &v_true);
-                let v_cbr = RawVariant::from_u32(0); // eAVEncCommonRateControlMode_CBR
-                let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_RATE_CONTROL_MODE, &v_cbr);
+                // Use UnconstrainedVBR (2) + Quality (88) so static frames don't emit 83KB CBR filler padding
+                let v_vbr = RawVariant::from_u32(2); // eAVEncCommonRateControlMode_UnconstrainedVBR
+                let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_RATE_CONTROL_MODE, &v_vbr);
+                let v_q = RawVariant::from_u32(88);
+                let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_QUALITY, &v_q);
                 let v_br = RawVariant::from_u32(bitrate_bps);
                 let _ = api.set_value(&CODECAPI_AV_ENC_COMMON_MEAN_BIT_RATE, &v_br);
                 let v_gop = RawVariant::from_u32(fps_u32.saturating_mul(10));

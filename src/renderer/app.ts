@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.52';
+let localAppVersion = '0.4.53';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.53', date: '12-25', notes: '修复 GPU 硬件编码在操作几下后卡死在 0fps 的问题：将 MediaFoundation 码率控制从 CBR 填充模式（每帧强行填充 83KB 导致 40Mbps 网络拥塞丢包卡死）改为 UnconstrainedVBR + Quality 88 动态高质量模式，静止/小幅度画面仅 76B–数KB，彻底消除网络拥塞与卡死并兼顾极速响应。' },
   { version: 'v0.4.52', date: '12-25', notes: '修复 Windows MediaFoundation 异步硬编 MFT 首帧卡住问题（通过 IMFMediaEventGenerator 正确处理 METransformNeedInput/METransformHaveOutput 并避免提前释放 MFT 对象），并经本地硬件编码冒烟测试验证首帧 IDR 与连续帧秒出。' },
   { version: 'v0.4.51', date: '12-25', notes: 'GPU 硬件编码 + 极速键鼠响应升级：1) Windows 接入 MediaFoundation 硬件 H.264 编码（支持 NVENC / Intel QSV / AMD AMF），macOS 接入 Apple VideoToolbox 硬件编码（无硬编环境自动回退 OpenH264 LOW_COMPLEXITY），大幅降低 CPU 占用并提升高分屏文字与动态画面清晰度；2) 恢复极速低延迟键鼠响应，消除高码率拥塞导致的拖尾延迟。' },
   { version: 'v0.4.50', date: '12-25', notes: '桌面文字锐度与色彩终极对齐网易UU：1) OpenH264 强制锁定低 QP 上限（原画 iMaxQp=20 / iMinQp=8）、开启长参考帧（LTR）与背景检测，并将码率分配基准帧率从 144fps 调整为 60fps 以使单帧分配码率提升 2.4 倍，彻底消除文字发糊；2) 升级为高清标准 BT.709 色彩矩阵与 2×2 色度均值采样；3) Canvas 绘制关闭平滑重采样（imageSmoothingEnabled=false）。' },

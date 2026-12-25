@@ -940,6 +940,7 @@ name = "xfreedesk-core"
 version = "0.1.0"
 dependencies = [
  "chacha20poly1305",
+ "core-foundation",
  "core-graphics",
  "futures-util",
  "openh264",

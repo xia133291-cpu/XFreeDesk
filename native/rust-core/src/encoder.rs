@@ -288,10 +288,19 @@ pub struct EncodedPacket {
 
 pub struct H264Encoder {
     encoder: Encoder,
+    #[cfg(target_os = "windows")]
+    hw_win: Option<crate::hw_encoder_win::HwH264EncoderWin>,
+    #[cfg(target_os = "windows")]
+    hw_failed: bool,
+    #[cfg(target_os = "macos")]
+    hw_mac: Option<crate::hw_encoder_mac::HwH264EncoderMac>,
+    #[cfg(target_os = "macos")]
+    hw_failed: bool,
     bitrate_bps: u32,
     max_fps: f32,
     threads: u16,
     configured_dims: Option<(usize, usize)>,
+    pending_force_idr: bool,
 }
 
 impl H264Encoder {
@@ -313,14 +322,24 @@ impl H264Encoder {
         let encoder = Encoder::with_api_config(api, cfg).map_err(|e| format!("openh264 init: {e:?}"))?;
         Ok(Self {
             encoder,
+            #[cfg(target_os = "windows")]
+            hw_win: None,
+            #[cfg(target_os = "windows")]
+            hw_failed: false,
+            #[cfg(target_os = "macos")]
+            hw_mac: None,
+            #[cfg(target_os = "macos")]
+            hw_failed: false,
             bitrate_bps,
             max_fps: max_fps.max(15.0),
             threads,
             configured_dims: None,
+            pending_force_idr: true,
         })
     }
 
     pub fn force_keyframe(&mut self) {
+        self.pending_force_idr = true;
         self.encoder.force_intra_frame();
     }
 
@@ -342,18 +361,18 @@ impl H264Encoder {
                 params.iMaxBitrate = self.bitrate_bps.saturating_mul(2) as i32;
                 params.iRCMode = openh264_sys2::RC_BITRATE_MODE;
                 params.fMaxFrameRate = rc_fps;
-                params.iComplexityMode = openh264_sys2::MEDIUM_COMPLEXITY;
+                params.iComplexityMode = openh264_sys2::LOW_COMPLEXITY;
                 params.eSpsPpsIdStrategy = openh264_sys2::CONSTANT_ID;
                 params.bEnableFrameSkip = false;
                 params.bEnableDenoise = false;
-                params.bEnableBackgroundDetection = true;
+                params.bEnableBackgroundDetection = false;
                 params.bEnableAdaptiveQuant = true;
-                params.bEnableLongTermReference = true;
-                params.iMinQp = 8;
-                params.iMaxQp = if self.bitrate_bps >= 30_000_000 {
-                    20
+                params.bEnableLongTermReference = false;
+                params.iMinQp = 10;
+                params.iMaxQp = if self.bitrate_bps >= 25_000_000 {
+                    22
                 } else if self.bitrate_bps >= 15_000_000 {
-                    24
+                    25
                 } else {
                     30
                 };
@@ -382,6 +401,127 @@ impl H264Encoder {
 
     pub fn encode(&mut self, yuv: &I420Frame) -> Result<Option<EncodedPacket>, String> {
         let dims = (yuv.width, yuv.height);
+        #[cfg(target_os = "windows")]
+        {
+            if !self.hw_failed {
+                if self.hw_win.is_none() || self.configured_dims != Some(dims) {
+                    self.hw_win = None;
+                    match crate::hw_encoder_win::HwH264EncoderWin::new(
+                        yuv.width,
+                        yuv.height,
+                        self.bitrate_bps,
+                        self.max_fps,
+                    ) {
+                        Ok(hw) => {
+                            self.hw_win = Some(hw);
+                            self.configured_dims = Some(dims);
+                            self.pending_force_idr = true;
+                        }
+                        Err(e) => {
+                            eprintln!("[hw_encoder_win] fallback to OpenH264: {e}");
+                            self.hw_failed = true;
+                        }
+                    }
+                }
+                if let Some(hw) = &mut self.hw_win {
+                    let idr = self.pending_force_idr;
+                    match hw.encode(yuv, idr) {
+                        Ok(res) => {
+                            if res.is_some() {
+                                #[cfg(target_os = "macos")]
+        {
+            if !self.hw_failed {
+                if self.hw_mac.is_none() || self.configured_dims != Some(dims) {
+                    self.hw_mac = None;
+                    match crate::hw_encoder_mac::HwH264EncoderMac::new(
+                        yuv.width,
+                        yuv.height,
+                        self.bitrate_bps,
+                        self.max_fps,
+                    ) {
+                        Ok(hw) => {
+                            self.hw_mac = Some(hw);
+                            self.configured_dims = Some(dims);
+                            self.pending_force_idr = true;
+                        }
+                        Err(e) => {
+                            eprintln!("[hw_encoder_mac] fallback to OpenH264: {e}");
+                            self.hw_failed = true;
+                        }
+                    }
+                }
+                if let Some(hw) = &mut self.hw_mac {
+                    let idr = self.pending_force_idr;
+                    match hw.encode(yuv, idr) {
+                        Ok(res) => {
+                            if res.is_some() {
+                                self.pending_force_idr = false;
+                            }
+                            return Ok(res);
+                        }
+                        Err(e) => {
+                            eprintln!("[hw_encoder_mac] encode err, fallback to OpenH264: {e}");
+                            self.hw_mac = None;
+                            self.hw_failed = true;
+                        }
+                    }
+                }
+            }
+        }
+        self.pending_force_idr = false;
+                            }
+                            return Ok(res);
+                        }
+                        Err(e) => {
+                            eprintln!("[hw_encoder_win] encode err, fallback to OpenH264: {e}");
+                            self.hw_win = None;
+                            self.hw_failed = true;
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if !self.hw_failed {
+                if self.hw_mac.is_none() || self.configured_dims != Some(dims) {
+                    self.hw_mac = None;
+                    match crate::hw_encoder_mac::HwH264EncoderMac::new(
+                        yuv.width,
+                        yuv.height,
+                        self.bitrate_bps,
+                        self.max_fps,
+                    ) {
+                        Ok(hw) => {
+                            self.hw_mac = Some(hw);
+                            self.configured_dims = Some(dims);
+                            self.pending_force_idr = true;
+                        }
+                        Err(e) => {
+                            eprintln!("[hw_encoder_mac] fallback to OpenH264: {e}");
+                            self.hw_failed = true;
+                        }
+                    }
+                }
+                if let Some(hw) = &mut self.hw_mac {
+                    let idr = self.pending_force_idr;
+                    match hw.encode(yuv, idr) {
+                        Ok(res) => {
+                            if res.is_some() {
+                                self.pending_force_idr = false;
+                            }
+                            return Ok(res);
+                        }
+                        Err(e) => {
+                            eprintln!("[hw_encoder_mac] encode err, fallback to OpenH264: {e}");
+                            self.hw_mac = None;
+                            self.hw_failed = true;
+                        }
+                    }
+                }
+            }
+        }
+        self.pending_force_idr = false;
         if self.configured_dims != Some(dims) {
             let _ = self.encoder.encode(yuv);
             self.apply_multislice_realtime(yuv.width, yuv.height);

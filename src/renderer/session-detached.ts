@@ -28,7 +28,7 @@ function getNormalizedCoords(e: MouseEvent): { xNorm: number; yNorm: number } | 
 async function startDetachedStream(): Promise<void> {
   if (!wsPort) return;
   let selectedCodec = 'avc1.42C032';
-  for (const cand of ['avc1.42C033', 'avc1.42C032', 'avc1.42E02A', 'avc1.42002A', 'avc1.420028', 'avc1.4D002A']) {
+  for (const cand of ['avc1.640033', 'avc1.640032', 'avc1.42C033', 'avc1.42C032', 'avc1.42E02A', 'avc1.42002A', 'avc1.420028', 'avc1.4D002A']) {
     try {
       const sup = await VideoDecoder.isConfigSupported({
         codec: cand,

@@ -9,8 +9,12 @@ mod capture_win;
 mod clipboard_ole_win;
 #[cfg(target_os = "windows")]
 mod clipboard_win;
+#[cfg(target_os = "windows")]
+mod hw_encoder_win;
 #[cfg(target_os = "macos")]
 mod capture_mac;
+#[cfg(target_os = "macos")]
+mod hw_encoder_mac;
 
 #[cfg(target_os = "windows")]
 use capture_win::{query_cursor_css, DxgiCapturer as PlatformCapturer};

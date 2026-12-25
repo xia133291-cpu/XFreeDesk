@@ -154,11 +154,11 @@ function sendControl(ev: RemoteInputEvent): void {
 }
 
 const NATIVE_QUALITY_MAP: Record<string, { kbps: number; fps: number; scalePct: number; label: string }> = {
-  'native-ultra': { kbps: 50000, fps: 144, scalePct: 100, label: '原画 (最高4K / 144Hz / 50Mbps)' },
-  'balanced-60': { kbps: 20000, fps: 60, scalePct: 100, label: '超清 (60fps / 100% / 20Mbps)' },
-  'crisp-30': { kbps: 10000, fps: 50, scalePct: 100, label: '高清 (50fps / 100% / 10Mbps)' },
-  'smooth-low': { kbps: 4000, fps: 30, scalePct: 75, label: '流畅 (30fps / 75% / 4Mbps)' },
-  auto: { kbps: 16000, fps: 60, scalePct: 100, label: '自适应 (智能动态调节)' },
+  'native-ultra': { kbps: 28000, fps: 144, scalePct: 100, label: '原画 (最高4K / 144Hz / 28Mbps)' },
+  'balanced-60': { kbps: 16000, fps: 60, scalePct: 100, label: '超清 (60fps / 100% / 16Mbps)' },
+  'crisp-30': { kbps: 8500, fps: 50, scalePct: 100, label: '高清 (50fps / 100% / 8.5Mbps)' },
+  'smooth-low': { kbps: 3500, fps: 30, scalePct: 75, label: '流畅 (30fps / 75% / 3.5Mbps)' },
+  auto: { kbps: 14000, fps: 60, scalePct: 100, label: '自适应 (智能动态调节)' },
 };
 
 let autoAdaptiveTier: 'balanced-60' | 'crisp-30' | 'smooth-low' = 'balanced-60';
@@ -1759,7 +1759,7 @@ async function startNativeViewer(wsPort: number): Promise<void> {
 
   const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
   let selectedCodec = 'avc1.42C032';
-  for (const cand of ['avc1.42C033', 'avc1.42C032', 'avc1.42E02A', 'avc1.42002A', 'avc1.420028', 'avc1.4D002A']) {
+  for (const cand of ['avc1.640033', 'avc1.640032', 'avc1.42C033', 'avc1.42C032', 'avc1.42E02A', 'avc1.42002A', 'avc1.420028', 'avc1.4D002A']) {
     try {
       const sup = await VideoDecoder.isConfigSupported({
         codec: cand,

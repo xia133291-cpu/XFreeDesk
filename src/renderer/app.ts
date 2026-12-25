@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.58';
+let localAppVersion = '0.4.59';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.59', date: '12-25', notes: '重构隐私屏全屏遮蔽机制：修复多屏/高分屏下未完整覆盖任务栏与菜单栏的问题，通过 enableLargerThanScreen、二次 setBounds 校准、display-metrics-changed 自适应重铺与 screen-saver 顶层置顶实现 100% 物理屏幕黑屏遮蔽。' },
   { version: 'v0.4.58', date: '12-25', notes: '修复 Windows 连接 macOS 被控端时首帧卡死（0fps）的问题：为 macOS VideoToolbox 硬编器补全 ForceKeyFrame 强制 IDR 关键帧参数与无输出自动回退 OpenH264 保护，并增加屏幕录制权限主动校验与引导。' },
   { version: 'v0.4.57', date: '12-25', notes: '彻底根治丢包后画面卡死在 0fps 的问题：修复 CODECAPI_AVEncVideoForceKeyFrame 参数类型错误（由 VT_BOOL 改为规范的 VT_UI4=1），确保控制端请求 KeyframeReq 时被控端 GPU 硬编器 100% 立即输出 IDR 关键帧恢复画面。' },
   { version: 'v0.4.56', date: '12-25', notes: '大幅降低端到端操作与画面延迟：1) DXGI 采集去除每帧 8.3MB 的冗余 BGRA 内存拷贝，仅在静止 180ms 触发 4:4:4 QOI 时直接按需读取 GPU 暂存帧；2) GPU 硬编调优为 UnconstrainedVBR + Quality 82 消除动态大帧网络拥塞（静止文字仍由 4:4:4 QOI 保证 100% 锐利）；3) 发送队列上限由 64 帧收紧至 4 帧、WebCodecs 解码队列上限收紧至 2 帧，并缩短 MFT 轮询间隔至 400μs。' },

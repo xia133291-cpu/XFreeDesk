@@ -239,7 +239,7 @@ impl HwH264EncoderWin {
         unsafe {
             if force_idr {
                 if let Some(api) = &self.codec_api {
-                    let v = RawVariant::from_bool(true);
+                    let v = RawVariant::from_u32(1);
                     let _ = api.set_value(&CODECAPI_AV_ENC_VIDEO_FORCE_KEY_FRAME, &v);
                 }
             }
@@ -458,8 +458,11 @@ mod tests {
         let mut enc = HwH264EncoderWin::new(1920, 1080, 20_000_000, 60.0).expect("hw init");
         let yuv = I420Frame::new(1920, 1080);
         for i in 0..5 {
-            let res = enc.encode(&yuv, i == 0).expect("encode");
+            let res = enc.encode(&yuv, i == 0 || i == 3).expect("encode");
             println!("frame {i}: {:?}", res.as_ref().map(|p| (p.data.len(), p.is_keyframe)));
+            if i == 3 {
+                assert!(res.as_ref().map(|p| p.is_keyframe).unwrap_or(false), "frame 3 must be IDR");
+            }
         }
     }
 }

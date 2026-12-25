@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.56';
+let localAppVersion = '0.4.57';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.57', date: '12-25', notes: '彻底根治丢包后画面卡死在 0fps 的问题：修复 CODECAPI_AVEncVideoForceKeyFrame 参数类型错误（由 VT_BOOL 改为规范的 VT_UI4=1），确保控制端请求 KeyframeReq 时被控端 GPU 硬编器 100% 立即输出 IDR 关键帧恢复画面。' },
   { version: 'v0.4.56', date: '12-25', notes: '大幅降低端到端操作与画面延迟：1) DXGI 采集去除每帧 8.3MB 的冗余 BGRA 内存拷贝，仅在静止 180ms 触发 4:4:4 QOI 时直接按需读取 GPU 暂存帧；2) GPU 硬编调优为 UnconstrainedVBR + Quality 82 消除动态大帧网络拥塞（静止文字仍由 4:4:4 QOI 保证 100% 锐利）；3) 发送队列上限由 64 帧收紧至 4 帧、WebCodecs 解码队列上限收紧至 2 帧，并缩短 MFT 轮询间隔至 400μs。' },
   { version: 'v0.4.55', date: '12-25', notes: '彻底修复画面操作几秒后卡死在 0fps 的 3 个隐患：1) 修复硬编回退至 OpenH264 时 configured_dims 未重置导致无法配置与缺少 IDR 关键帧的问题；2) 将 QOI 静态无损帧改为低延迟非阻塞 UDP 通道发送（限制 <=280KB），避免阻塞视频发送循环；3) 缩短异步 MFT GetEvent 超时避免线程卡顿。' },
   { version: 'v0.4.54', date: '12-25', notes: '文字锐度追平网易UU真彩 4:4:4 模式：1) 新增纯 Rust 高速 QOI 4:4:4 无损静态帧补偿（桌面停止变化 180ms 后自动补发一帧原像素 BGRA 无损画面，ClearType 字体、彩色小字与 Excel 细线 100% 像素级锐利无模糊）；2) 提升 GPU 硬编动态质量参数（Quality 94），兼顾动态流畅与静态真彩锐利。' },

@@ -19,6 +19,7 @@ interface RegisteredPeer {
   allowControl: boolean;
   ip: string;
   connectedAt: number;
+  isAlive: boolean;
 }
 
 export interface SignalingServerHandle {
@@ -1064,7 +1065,18 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
       let currentDeviceId: string | null = null;
       const peerIp = getClientIp(req);
 
+      ws.on('pong', () => {
+        if (currentDeviceId) {
+          const p = peers.get(currentDeviceId);
+          if (p && p.ws === ws) p.isAlive = true;
+        }
+      });
+
       ws.on('message', (raw) => {
+        if (currentDeviceId) {
+          const p = peers.get(currentDeviceId);
+          if (p && p.ws === ws) p.isAlive = true;
+        }
         let msg: SignalingMessage;
         try {
           msg = JSON.parse(raw.toString()) as SignalingMessage;
@@ -1079,6 +1091,10 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
             sendJson(ws, { type: 'error', message: '设备识别码不能为空' });
             return;
           }
+          const prev = peers.get(cleanId);
+          if (prev && prev.ws !== ws) {
+            try { prev.ws.terminate(); } catch { /* ignore */ }
+          }
           currentDeviceId = cleanId;
           peers.set(cleanId, {
             ws,
@@ -1089,6 +1105,7 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
             allowControl: msg.allowControl,
             ip: peerIp,
             connectedAt: Date.now(),
+            isAlive: true,
           });
           sendJson(ws, {
             type: 'registered',
@@ -1176,6 +1193,27 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
         }
       });
     });
+
+    // Active WebSocket heartbeat: reap half-open / sleeping / disconnected peers within 15-30s
+    const heartbeatTimer = setInterval(() => {
+      for (const [id, peer] of peers.entries()) {
+        if (peer.ws.readyState !== WebSocket.OPEN) {
+          peers.delete(id);
+          continue;
+        }
+        if (!peer.isAlive) {
+          try { peer.ws.terminate(); } catch { /* ignore */ }
+          peers.delete(id);
+          continue;
+        }
+        peer.isAlive = false;
+        try { peer.ws.ping(); } catch {
+          try { peer.ws.terminate(); } catch { /* ignore */ }
+          peers.delete(id);
+        }
+      }
+    }, 15000);
+    heartbeatTimer.unref?.();
   });
 }
 

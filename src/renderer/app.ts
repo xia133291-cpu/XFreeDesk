@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.61';
+let localAppVersion = '0.4.62';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.62', date: '12-27', notes: '修复设备离线后仍误显示在线的 bug：服务端新增 15s WebSocket Ping/Pong 心跳踢除僵尸连接，客户端修复绑定设备在线状态覆盖逻辑并新增 10s 自动轮询刷新；全面升级 Apple Bento 风格工作台布局与等高设备卡片，移除侧边栏冗余按钮并优化长型号单行截断。' },
   { version: 'v0.4.61', date: '12-25', notes: '修复 macOS 被控端无法控制键鼠的问题：在 native core 与主进程启动 host 模式时主动调用 AXIsProcessTrustedWithOptions / isTrustedAccessibilityClient(true) 触发辅助功能权限授权，补全 macOS 拖拽事件（LeftMouseDragged/RightMouseDragged）与 CGEventSource 多级回退。' },
   { version: 'v0.4.60', date: '12-25', notes: '紧急修复 v0.4.59 隐私屏窗口在远端画面中可见的 bug：在 showInactive() 显示窗口后重新应用 setContentProtection(true)（WDA_EXCLUDEFROMCAPTURE），确保远端控制画面正常可见且物理屏幕 100% 全黑遮蔽。' },
   { version: 'v0.4.59', date: '12-25', notes: '重构隐私屏全屏遮蔽机制：修复多屏/高分屏下未完整覆盖任务栏与菜单栏的问题，通过 enableLargerThanScreen、二次 setBounds 校准、display-metrics-changed 自适应重铺与 screen-saver 顶层置顶实现 100% 物理屏幕黑屏遮蔽。' },
@@ -723,7 +724,7 @@ function renderDeviceCards(): void {
       deviceId: b.deviceId,
       name: savedObj?.alias || st?.name || b.deviceName || formatId(b.deviceId),
       subtitle: `${modelStr} · 我的账号设备`,
-      online: Boolean(b.online || st?.online),
+      online: st ? Boolean(st.online) : Boolean(b.online),
       lastText: savedObj?.lastConnectedAt ? new Date(savedObj.lastConnectedAt).toLocaleDateString() : '暂未连接',
       platform: b.platform,
     });
@@ -807,16 +808,16 @@ function renderDeviceCards(): void {
       <div class="dc-top">
         <div class="dc-title-wrap">
           <div class="dc-icon"><i data-lucide="${item.platform === 'darwin' ? 'laptop' : 'monitor'}" class="ico-md"></i></div>
-          <div>
-            <strong>${item.name}</strong>
-            <span>${item.subtitle}</span>
+          <div class="dc-title-text">
+            <strong title="${item.name}">${item.name}</strong>
+            <span title="${item.subtitle}">${item.subtitle}</span>
           </div>
         </div>
-        <span class="status-badge ${item.online ? 'on' : 'off'}">${item.online ? '在线' : '离线'}</span>
+        <span class="status-badge ${item.online ? 'on' : 'off'}"><i class="status-dot"></i>${item.online ? '在线' : '离线'}</span>
       </div>
       <div class="dc-mid">
         <div><span>设备代码</span><strong>${formatId(item.deviceId)}</strong></div>
-        <div><span>${item.isLocal ? '设备型号' : '最近连接'}</span><strong>${item.lastText}</strong></div>
+        <div><span>${item.isLocal ? '设备型号' : '最近连接'}</span><strong class="dc-val-ellipsis" title="${item.lastText}">${item.lastText}</strong></div>
       </div>
       <div class="dc-bottom">
         ${(() => {
@@ -1070,10 +1071,13 @@ async function measureSignalingLatency(): Promise<void> {
   }
 }
 
+let statusPollTimer: number | null = null;
 function startLatencyMonitor(): void {
   if (latencyTimer !== null) clearInterval(latencyTimer);
+  if (statusPollTimer !== null) clearInterval(statusPollTimer);
   measureSignalingLatency();
   latencyTimer = window.setInterval(measureSignalingLatency, 5000);
+  statusPollTimer = window.setInterval(querySavedDevicesStatus, 10000);
 }
 
 let wsReconnectTimer: number | null = null;
@@ -1167,6 +1171,10 @@ function connectSignaling(): void {
 
     if (msg.type === 'status-result') {
       onlineStatusMap = msg.online;
+      for (const b of accountBoundDevices) {
+        const st = onlineStatusMap[b.deviceId];
+        if (st) b.online = Boolean(st.online);
+      }
       renderDeviceCards();
       return;
     }
@@ -3645,7 +3653,8 @@ async function init(): Promise<void> {
   };
 
   // 发起连接入口
-  $('btnSidebarConnect').onclick = () => openConnectOverlay();
+  const sbConn = document.getElementById('btnSidebarConnect');
+  if (sbConn) sbConn.onclick = () => openConnectOverlay();
   $('btnTopConnect').onclick = () => openConnectOverlay();
   $('btnQuickConnectGo').onclick = () => {
     const idVal = cleanId($<HTMLInputElement>('quickConnectId').value);

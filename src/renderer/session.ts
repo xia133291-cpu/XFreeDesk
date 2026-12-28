@@ -1709,10 +1709,10 @@ function bindNativeCanvasEvents(canvas: HTMLCanvasElement): void {
     if (!coords) return;
     const now = performance.now();
     const elapsed = now - lastMoveAt;
-    if (elapsed < 8) {
+    if (elapsed < 5) {
       pendingMoveCoords = coords;
       if (pendingMoveTimer === null) {
-        pendingMoveTimer = window.setTimeout(flushPendingMove, Math.max(1, 8 - elapsed));
+        pendingMoveTimer = window.setTimeout(flushPendingMove, Math.max(1, 5 - elapsed));
       }
       return;
     }
@@ -1768,11 +1768,26 @@ function bindNativeCanvasEvents(canvas: HTMLCanvasElement): void {
     }));
   });
 
+  let pendingWheelY = 0;
+  let pendingWheelTimer: number | null = null;
+  const flushWheel = () => {
+    pendingWheelTimer = null;
+    if (!pendingWheelY) return;
+    const dy = Math.round(pendingWheelY);
+    pendingWheelY = 0;
+    if (dy !== 0 && nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+      nativeWs.send(JSON.stringify({ type: 'mouse-wheel', deltaY: dy }));
+    }
+  };
+
   canvas.addEventListener('wheel', (e) => {
     if (!$<HTMLInputElement>('tbEnableControl').checked) return;
     if (!nativeWs || nativeWs.readyState !== WebSocket.OPEN) return;
     e.preventDefault();
-    nativeWs.send(JSON.stringify({ type: 'mouse-wheel', deltaY: e.deltaY }));
+    pendingWheelY += e.deltaY;
+    if (pendingWheelTimer === null) {
+      pendingWheelTimer = window.setTimeout(flushWheel, 10);
+    }
   }, { passive: false });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());

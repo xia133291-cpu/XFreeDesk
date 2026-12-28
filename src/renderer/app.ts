@@ -160,7 +160,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 let settings: AppSettings;
 let platform = 'win32';
 let localDeviceModel = 'Windows PC';
-let localAppVersion = '0.4.62';
+let localAppVersion = '0.4.63';
 let localOsVersion = 'Windows';
 let displays: DisplaySourceInfo[] = [];
 let showSettingsPwd = false;
@@ -639,6 +639,7 @@ function applyTheme(color: ThemeColorId = 'blue', mode: ThemeModeId = 'light'): 
 }
 
 const RECENT_CHANGELOGS: Array<{ version: string; date: string; notes: string }> = [
+  { version: 'v0.4.63', date: '12-28', notes: '修复键鼠与滚轮卡顿问题：在控制端与被控端输入通道同时增加滚轮 delta 合并（MouseWheel Coalescing）与 10ms 聚合节流，将鼠标节流缩短至 5ms 并修复 macOS 微小滚轮增量被整除归零的问题。' },
   { version: 'v0.4.62', date: '12-27', notes: '修复设备离线后仍误显示在线的 bug：服务端新增 15s WebSocket Ping/Pong 心跳踢除僵尸连接，客户端修复绑定设备在线状态覆盖逻辑并新增 10s 自动轮询刷新；全面升级 Apple Bento 风格工作台布局与等高设备卡片，移除侧边栏冗余按钮并优化长型号单行截断。' },
   { version: 'v0.4.61', date: '12-25', notes: '修复 macOS 被控端无法控制键鼠的问题：在 native core 与主进程启动 host 模式时主动调用 AXIsProcessTrustedWithOptions / isTrustedAccessibilityClient(true) 触发辅助功能权限授权，补全 macOS 拖拽事件（LeftMouseDragged/RightMouseDragged）与 CGEventSource 多级回退。' },
   { version: 'v0.4.60', date: '12-25', notes: '紧急修复 v0.4.59 隐私屏窗口在远端画面中可见的 bug：在 showInactive() 显示窗口后重新应用 setContentProtection(true)（WDA_EXCLUDEFROMCAPTURE），确保远端控制画面正常可见且物理屏幕 100% 全黑遮蔽。' },

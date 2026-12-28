@@ -21,7 +21,7 @@ mod imp {
         MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, SetCursorPos, SetProcessDPIAware, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
+        GetSystemMetrics, SetProcessDPIAware, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
         SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     };
 
@@ -395,7 +395,8 @@ mod imp {
                     fn CFRelease(cf: *const std::ffi::c_void);
                 }
                 unsafe {
-                    let ev = CGEventCreateScrollWheelEvent(std::ptr::null(), 1, 1, -(delta_y as i32) / 2);
+                    let step = if delta_y.abs() == 1 { -(delta_y as i32) } else { -(delta_y as i32) / 2 };
+                    let ev = CGEventCreateScrollWheelEvent(std::ptr::null(), 1, 1, step);
                     if !ev.is_null() {
                         CGEventPost(0, ev);
                         CFRelease(ev);

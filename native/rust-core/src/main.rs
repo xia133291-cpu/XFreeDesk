@@ -374,6 +374,20 @@ async fn main() {
                         }
                     }
                     input::execute(latest_move);
+                } else if let NativeInputCmd::MouseWheel { delta_y } = first {
+                    let mut total_dy = delta_y as i32;
+                    while let Ok(next) = rx.try_recv() {
+                        if let NativeInputCmd::MouseWheel { delta_y: ndy } = next {
+                            total_dy += ndy as i32;
+                        } else {
+                            pending = Some(next);
+                            break;
+                        }
+                    }
+                    let clamped = total_dy.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                    if clamped != 0 {
+                        input::execute(NativeInputCmd::MouseWheel { delta_y: clamped });
+                    }
                 } else {
                     input::execute(first);
                 }
@@ -1066,7 +1080,7 @@ async fn main() {
                         None => break,
                     },
                 };
-                // Coalesce queued MouseMove packets so rapid cursor motion never delays clicks/keys
+                // Coalesce queued MouseMove & MouseWheel packets so rapid motion/scroll never delays clicks/keys
                 if pkt.first().copied() == Some(InnerMsgType::MouseMove as u8) {
                     let mut latest_move = pkt;
                     while let Ok(next) = in_rx.try_recv() {
@@ -1078,6 +1092,23 @@ async fn main() {
                         }
                     }
                     tr_ws.send_inner(&latest_move).await;
+                } else if pkt.first().copied() == Some(InnerMsgType::MouseWheel as u8) && pkt.len() >= 3 {
+                    let mut total_dy = i16::from_le_bytes([pkt[1], pkt[2]]) as i32;
+                    while let Ok(next) = in_rx.try_recv() {
+                        if next.first().copied() == Some(InnerMsgType::MouseWheel as u8) && next.len() >= 3 {
+                            total_dy += i16::from_le_bytes([next[1], next[2]]) as i32;
+                        } else {
+                            pending_pkt = Some(next);
+                            break;
+                        }
+                    }
+                    let clamped = total_dy.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                    if clamped != 0 {
+                        let mut merged = Vec::with_capacity(3);
+                        merged.push(InnerMsgType::MouseWheel as u8);
+                        merged.extend_from_slice(&clamped.to_le_bytes());
+                        tr_ws.send_inner(&merged).await;
+                    }
                 } else {
                     tr_ws.send_inner(&pkt).await;
                 }

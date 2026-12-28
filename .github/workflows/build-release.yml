@@ -6,27 +6,29 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
-  build:
-    strategy:
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  build-win:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
+      - run: npm ci || npm install
+      - run: npm run compile
       - name: Build Windows Installer
-        if: runner.os == 'Windows'
         run: npm run dist:win
-      - name: Build macOS DMG
-        if: runner.os == 'macOS'
-        run: npm run dist:mac
-      - uses: actions/upload-artifact@v4
+      - name: Publish Windows Installer to Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: xfreedesk-${{ runner.os }}
-          path: |
-            release/*.exe
-            release/*.dmg
+          tag_name: win-latest
+          name: XFreeDesk Windows Latest
+          files: |
+            release/*Setup*.exe
+            release/XFreeDesk *.exe
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

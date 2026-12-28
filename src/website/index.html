@@ -547,10 +547,34 @@
       return mb.toFixed(1) + ' MB';
     }
 
-    (async () => {
+    async function loadReleasesData() {
       try {
         const res = await fetch('/api/releases');
-        const data = await res.json();
+        if (res.ok) {
+          const json = await res.json();
+          if (json && (json.version || json.winInstaller || json.macDmg)) return json;
+        }
+      } catch {}
+      const ghRes = await fetch('https://api.github.com/repos/xia133291-cpu/XFreeDesk/releases/latest');
+      if (!ghRes.ok) throw new Error('release fetch failed');
+      const rel = await ghRes.json();
+      const tag = String(rel.tag_name || '').replace(/^v/i, '');
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const winSetup = assets.find((a) => /setup.*\.exe$/i.test(a.name)) || assets.find((a) => /\.exe$/i.test(a.name) && !/portable/i.test(a.name));
+      const winPort = assets.find((a) => /portable.*\.exe$/i.test(a.name));
+      const macDmg = assets.find((a) => /\.dmg$/i.test(a.name));
+      return {
+        version: tag,
+        macVersion: tag,
+        winInstaller: winSetup ? { name: winSetup.name, size: winSetup.size, url: winSetup.browser_download_url } : null,
+        winPortable: winPort ? { name: winPort.name, size: winPort.size, url: winPort.browser_download_url } : null,
+        macDmg: macDmg ? { name: macDmg.name, size: macDmg.size, url: macDmg.browser_download_url } : null,
+      };
+    }
+
+    (async () => {
+      try {
+        const data = await loadReleasesData();
         const verText = data.version ? 'v' + data.version + ' 现已发布' : '正式版可用';
         document.getElementById('heroVersionText').textContent = 'XFreeDesk ' + verText;
 

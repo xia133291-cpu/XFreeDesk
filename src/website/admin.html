@@ -4,194 +4,283 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>XFreeDesk 控制台</title>
-  <link rel="icon" type="image/svg+xml" href="/freedesk-logo.svg" />
+  <link rel="icon" type="image/svg+xml" href="./freedesk-logo.svg" />
   <style>
     :root {
-      --blue: #3186ff;
-      --blue-soft: rgba(49, 134, 255, 0.11);
-      --green: #22c55e;
-      --green-soft: rgba(34, 197, 94, 0.12);
-      --red: #ef4444;
-      --red-soft: rgba(239, 68, 68, 0.1);
-      --bg: #f3f6fb;
-      --sidebar: rgba(255, 255, 255, 0.86);
-      --card: rgba(255, 255, 255, 0.96);
-      --border: rgba(15, 23, 58, 0.08);
-      --text: #121317;
-      --muted: #5e677a;
-      --shadow: 0 6px 20px -10px rgba(15, 23, 58, 0.1), 0 0 0 1px rgba(15, 23, 58, 0.06);
+      --blue: #2563eb;
+      --blue-soft: rgba(37, 99, 235, 0.1);
+      --sky: #0ea5e9;
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.11);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.1);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.11);
+      --bg: #f6f8fc;
+      --surface: rgba(255, 255, 255, 0.92);
+      --card: #ffffff;
+      --border: rgba(15, 23, 42, 0.08);
+      --text: #0f172a;
+      --muted: #64748b;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow: 0 4px 20px -6px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.05);
+      --shadow-modal: 0 24px 60px -16px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.08);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
       background:
-        radial-gradient(ellipse 60% 45% at 88% 8%, rgba(92, 198, 252, 0.22), transparent 70%),
-        radial-gradient(ellipse 50% 40% at 10% 90%, rgba(187, 226, 255, 0.28), transparent 70%),
+        radial-gradient(ellipse 65% 45% at 88% 0%, rgba(56, 189, 248, 0.14), transparent 68%),
+        radial-gradient(ellipse 55% 40% at 8% 95%, rgba(37, 99, 235, 0.09), transparent 68%),
         var(--bg);
       color: var(--text); min-height: 100vh; font-size: 13px;
       -webkit-font-smoothing: antialiased;
     }
     .hidden { display: none !important; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
 
-    /* 登录页 */
-    .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
-    .login-box {
-      width: 390px; background: rgba(255,255,255,0.94); backdrop-filter: blur(24px);
-      border-radius: 20px; padding: 30px; box-shadow: 0 24px 60px -18px rgba(15,23,58,0.18), 0 0 0 1px rgba(15,23,58,0.07);
-      display: flex; flex-direction: column; gap: 14px;
-    }
-    .brand-row { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
-    .brand-row img { width: 28px; height: 28px; }
-    .login-box p { font-size: 12px; color: var(--muted); line-height: 1.6; }
-    .login-box input {
-      width: 100%; border: 1px solid var(--border); border-radius: 10px;
-      padding: 10px 12px; font-size: 13px; outline: none; background: #fff;
-    }
-    .login-box input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(49,134,255,0.16); }
+    /* Buttons & Inputs */
     .btn-primary {
-      background: #121317; color: #fff; border: none; border-radius: 999px;
-      padding: 10px 16px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      background: #0f172a; color: #fff; border: none; border-radius: 999px;
+      padding: 9px 18px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background 0.15s, transform 0.15s;
     }
-    .btn-primary:hover { background: #2b2e37; }
+    .btn-primary:hover { background: #1e293b; }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-danger {
+      background: var(--red); color: #fff; border: none; border-radius: 999px;
+      padding: 9px 18px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .btn-danger:hover { background: #b91c1c; }
     .btn-outline {
       background: #fff; color: var(--text); border: 1px solid var(--border);
       border-radius: 999px; padding: 6px 13px; font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none;
-      display: inline-flex; align-items: center; gap: 5px;
+      display: inline-flex; align-items: center; gap: 5px; transition: background 0.15s, border-color 0.15s;
     }
-    .btn-outline:hover { background: #f1f5f9; }
+    .btn-outline:hover:not(:disabled) { background: #f8fafc; border-color: rgba(15, 23, 42, 0.16); }
     .btn-outline:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-xs {
-      border: none; border-radius: 7px; padding: 4px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
+      border: none; border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+      transition: background 0.14s, color 0.14s;
     }
     .btn-xs.blue { background: var(--blue-soft); color: var(--blue); }
     .btn-xs.blue:hover { background: var(--blue); color: #fff; }
     .btn-xs.red { background: var(--red-soft); color: var(--red); }
     .btn-xs.red:hover { background: var(--red); color: #fff; }
+    .btn-xs.gray { background: rgba(15, 23, 42, 0.06); color: var(--muted); }
+    .btn-xs.gray:hover { background: rgba(15, 23, 42, 0.12); color: var(--text); }
+
+    .inp {
+      border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px;
+      font-size: 12px; outline: none; background: #fff; width: 235px; color: var(--text);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .inp:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+    .sel {
+      border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px;
+      font-size: 12px; background: #fff; color: var(--text); outline: none; cursor: pointer;
+    }
+
+    /* Login */
+    .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .login-box {
+      width: 380px; background: rgba(255,255,255,0.94); backdrop-filter: blur(24px);
+      border-radius: 22px; padding: 30px; box-shadow: var(--shadow-modal);
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15.5px; color: var(--text); }
+    .brand-row img { width: 26px; height: 26px; }
+    .login-box input {
+      width: 100%; border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 13px; font-size: 13px; outline: none; background: #fff;
+    }
+    .login-box input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
     .err { color: var(--red); font-size: 12px; min-height: 16px; }
 
-    /* 骨架 */
+    /* App Shell */
     .shell { display: flex; flex-direction: column; height: 100vh; }
     .topbar {
-      height: 56px; padding: 0 22px; background: rgba(255,255,255,0.88); backdrop-filter: blur(20px);
+      height: 56px; padding: 0 22px; background: var(--surface); backdrop-filter: blur(20px);
       border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between;
       flex-shrink: 0;
     }
-    .tb-right { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
-    .dot-on { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; margin-right: 4px; }
+    .tb-right { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+    .sync-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; background: rgba(15, 23, 42, 0.045);
+      font-size: 11.5px; color: var(--muted); cursor: pointer; user-select: none;
+    }
+    .sync-pill input { accent-color: var(--blue); cursor: pointer; }
+    .dot-live { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
     .body-wrap { flex: 1; display: flex; min-height: 0; }
 
+    /* Sidebar */
     .sidebar {
-      width: 216px; background: var(--sidebar); backdrop-filter: blur(16px); border-right: 1px solid var(--border);
-      padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
+      width: 216px; background: var(--surface); backdrop-filter: blur(16px); border-right: 1px solid var(--border);
+      padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; flex-shrink: 0;
     }
     .sb-btn {
       display: flex; align-items: center; justify-content: space-between;
       padding: 9px 12px; border-radius: 10px; border: none; background: transparent;
-      color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
-      transition: background 0.15s ease, color 0.15s ease;
+      color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; text-align: left;
+      transition: background 0.14s, color 0.14s;
     }
-    .sb-btn:hover { background: rgba(15, 23, 58, 0.05); }
+    .sb-left { display: flex; align-items: center; gap: 9px; }
+    .sb-btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .sb-btn:hover { background: rgba(15, 23, 42, 0.045); color: var(--text); }
     .sb-btn.active { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
     .sb-badge {
       font-size: 11px; padding: 1px 7px; border-radius: 999px;
-      background: rgba(15, 23, 58, 0.07); color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums;
+      background: rgba(15, 23, 42, 0.06); color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums;
     }
-    .sb-btn.active .sb-badge { background: rgba(49, 134, 255, 0.18); color: var(--blue); }
-
-    .main { flex: 1; overflow-y: auto; padding: 22px 26px 40px; display: flex; flex-direction: column; gap: 18px; }
-    .tab-page { display: none; flex-direction: column; gap: 16px; }
-    .tab-page.active { display: flex; }
-
-    .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .page-head h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
-    .page-head p { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .inp {
-      border: 1px solid var(--border); border-radius: 999px; padding: 6px 13px;
-      font-size: 12px; outline: none; background: #fff; width: 230px;
-    }
-    .inp:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(49,134,255,0.14); }
-    .sel {
-      border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px;
-      font-size: 12px; background: #fff; color: var(--text); outline: none;
-    }
-
-    /* 4列核心KPI */
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-    .kpi {
-      background: linear-gradient(145deg, #ffffff 0%, #f5f9ff 100%);
-      border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow);
+    .sb-btn.active .sb-badge { background: rgba(37, 99, 235, 0.16); color: var(--blue); }
+    .sb-spacer { flex: 1; }
+    .sb-meta {
+      padding: 10px 12px; border-radius: 12px; background: rgba(15, 23, 42, 0.03);
+      border: 1px solid rgba(15, 23, 42, 0.05); font-size: 11px; color: var(--muted);
       display: flex; flex-direction: column; gap: 4px;
     }
-    .kpi-lbl { font-size: 12px; color: var(--muted); font-weight: 500; }
-    .kpi-val { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--blue); }
-    .kpi-sub { font-size: 11.5px; color: #758096; }
+    .sb-meta strong { color: var(--text); font-size: 12px; }
 
+    /* Main Content */
+    .main { flex: 1; overflow-y: auto; padding: 20px 24px 36px; display: flex; flex-direction: column; gap: 16px; }
+    .tab-page { display: none; flex-direction: column; gap: 16px; }
+    .tab-page.active { display: flex; }
+    .toolbar-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    /* KPI Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .kpi {
+      background: var(--card); border-radius: 16px; padding: 16px 18px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; gap: 8px; position: relative;
+    }
+    .kpi-top { display: flex; align-items: center; justify-content: space-between; }
+    .kpi-lbl { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .kpi-ico {
+      width: 30px; height: 30px; border-radius: 9px; background: var(--blue-soft); color: var(--blue);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .kpi-ico.green { background: var(--green-soft); color: var(--green); }
+    .kpi-ico.amber { background: var(--amber-soft); color: var(--amber); }
+    .kpi-ico svg { width: 15px; height: 15px; }
+    .kpi-val { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.025em; color: var(--text); line-height: 1.1; }
+    .kpi-sub { font-size: 11.5px; color: var(--muted); }
+
+    /* Panels & Charts */
     .grid-2 { display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; }
-    .panel { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+    .grid-even { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+    .panel { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column; }
     .panel-hd {
-      padding: 13px 16px; border-bottom: 1px solid rgba(15, 23, 58, 0.06);
+      padding: 13px 16px; border-bottom: 1px solid rgba(15, 23, 42, 0.06);
       display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     }
-    .panel-hd h3 { font-size: 14px; font-weight: 600; }
-    .panel-hd span { font-size: 11.5px; color: var(--muted); }
-    .panel-body { padding: 14px 16px; }
+    .panel-hd h3 { font-size: 13.5px; font-weight: 600; color: var(--text); }
+    .panel-hd-sub { font-size: 11.5px; color: var(--muted); }
+    .panel-body { padding: 14px 16px; flex: 1; }
 
-    .seg { display: inline-flex; background: rgba(15, 23, 58, 0.06); padding: 3px; border-radius: 999px; gap: 2px; }
+    .seg { display: inline-flex; background: rgba(15, 23, 42, 0.055); padding: 3px; border-radius: 999px; gap: 2px; }
     .seg button {
       border: none; background: transparent; padding: 4px 11px; border-radius: 999px;
-      font-size: 11.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+      font-size: 11.5px; font-weight: 600; color: var(--muted); cursor: pointer; transition: all 0.14s;
     }
-    .seg button.active { background: #fff; color: var(--text); box-shadow: 0 1px 4px rgba(15,23,58,0.1); }
+    .seg button.active { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1); }
 
-    .bars { display: flex; align-items: flex-end; gap: 12px; height: 158px; padding-top: 16px; }
+    /* Bar Chart + SVG Area Chart */
+    .bars { display: flex; align-items: flex-end; gap: 12px; height: 174px; padding-top: 16px; }
     .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
-    .bar-v { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .bar-t { width: 100%; max-width: 36px; flex: 1; display: flex; align-items: flex-end; background: rgba(15,23,58,0.04); border-radius: 8px; overflow: hidden; }
-    .bar-f { width: 100%; background: linear-gradient(180deg, #5cc6fc 0%, #3186ff 100%); border-radius: 8px; min-height: 3px; transition: height 0.3s ease; }
+    .bar-v { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+    .bar-t { width: 100%; max-width: 34px; flex: 1; display: flex; align-items: flex-end; background: rgba(15, 23, 42, 0.04); border-radius: 8px; overflow: hidden; }
+    .bar-f { width: 100%; background: linear-gradient(180deg, #38bdf8 0%, #2563eb 100%); border-radius: 8px; min-height: 4px; transition: height 0.3s ease; }
     .bar-l { font-size: 11px; color: var(--muted); }
+    .svg-chart-wrap { width: 100%; height: 174px; position: relative; }
+    .svg-chart-wrap svg { width: 100%; height: 100%; display: block; overflow: visible; }
 
+    /* Rank & Split Bar */
     .rank-list { display: flex; flex-direction: column; gap: 10px; }
     .rank-row { display: flex; flex-direction: column; gap: 4px; }
     .rank-top { display: flex; justify-content: space-between; font-size: 12px; }
-    .rank-bar { height: 6px; border-radius: 999px; background: rgba(15, 23, 58, 0.06); overflow: hidden; }
-    .rank-bar i { display: block; height: 100%; background: linear-gradient(90deg, #5cc6fc, #3186ff); border-radius: 999px; }
+    .rank-top span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 78%; }
+    .rank-bar { height: 6px; border-radius: 999px; background: rgba(15, 23, 42, 0.06); overflow: hidden; }
+    .rank-bar i { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #2563eb); border-radius: 999px; }
 
+    .split-ratio { height: 8px; border-radius: 999px; background: rgba(15, 23, 42, 0.07); overflow: hidden; display: flex; margin: 10px 0 14px; }
+    .split-win { background: #2563eb; height: 100%; transition: width 0.3s; }
+    .split-mac { background: #0f172a; height: 100%; transition: width 0.3s; }
+
+    /* Tables */
     .table-wrap { overflow-x: auto; }
-    .table-fixed { max-height: 410px; overflow-y: auto; }
+    .table-fixed { max-height: 420px; overflow-y: auto; }
+    .table-compact { max-height: 250px; overflow-y: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid rgba(15, 23, 58, 0.05); white-space: nowrap; }
-    th { font-size: 11px; color: var(--muted); font-weight: 600; background: rgba(248, 250, 253, 0.9); }
+    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid rgba(15, 23, 42, 0.05); white-space: nowrap; }
+    th { font-size: 11px; color: var(--muted); font-weight: 600; background: #f8fafc; position: sticky; top: 0; z-index: 2; }
     tr:last-child td { border-bottom: none; }
-    tr:hover td { background: rgba(49, 134, 255, 0.025); }
-    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+    tr:hover td { background: rgba(37, 99, 235, 0.025); }
     .loc-cell { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .dl-sum-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
-    .dl-sum-box { background: #f8fafd; border: 1px solid rgba(15,23,58,0.06); border-radius: 11px; padding: 10px 12px; }
+    .dl-sum-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .dl-sum-box { background: #f8fafc; border: 1px solid rgba(15, 23, 42, 0.06); border-radius: 12px; padding: 10px 12px; }
     .dl-sum-box span { display: block; font-size: 11px; color: var(--muted); }
-    .dl-sum-box strong { display: block; font-size: 18px; font-weight: 700; margin-top: 2px; color: var(--text); }
+    .dl-sum-box strong { display: block; font-size: 18px; font-weight: 700; margin-top: 2px; color: var(--text); font-variant-numeric: tabular-nums; }
     .tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
     .tag.ok { background: var(--green-soft); color: #15803d; }
     .tag.blue { background: var(--blue-soft); color: var(--blue); }
-    .tag.off { background: rgba(15, 23, 58, 0.07); color: var(--muted); }
+    .tag.dark { background: rgba(15, 23, 42, 0.08); color: var(--text); }
+    .tag.off { background: rgba(15, 23, 42, 0.06); color: var(--muted); }
     .empty { padding: 28px; text-align: center; color: var(--muted); font-size: 12px; }
     .pager {
-      padding: 12px 16px; border-top: 1px solid rgba(15, 23, 58, 0.06);
+      padding: 11px 16px; border-top: 1px solid rgba(15, 23, 42, 0.06);
       display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted);
     }
 
-    @media (max-width: 1024px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .grid-2 { grid-template-columns: 1fr; } }
+    /* Activity Feed */
+    .feed-list { display: flex; flex-direction: column; gap: 8px; }
+    .feed-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 10px; border-radius: 10px; background: #f8fafc; font-size: 12px;
+    }
+    .feed-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .feed-left span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .feed-time { font-size: 11px; color: var(--muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+    /* Modal & Toast */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 300; background: rgba(15, 23, 42, 0.35); backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-card {
+      width: min(400px, 100%); background: #fff; border-radius: 18px; padding: 22px 24px;
+      box-shadow: var(--shadow-modal); display: flex; flex-direction: column; gap: 14px;
+    }
+    .modal-card h3 { font-size: 16px; font-weight: 700; }
+    .modal-card p { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    .modal-card input {
+      width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-size: 13px; outline: none;
+    }
+    .modal-card input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+    .toast {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 400;
+      background: #0f172a; color: #fff; padding: 8px 18px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.25);
+      transition: opacity 0.2s;
+    }
+
+    @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } .grid-2, .grid-even { grid-template-columns: 1fr; } }
     @media (max-width: 760px) { .sidebar { display: none; } .kpi-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
+  <div id="toastBox" class="toast hidden"></div>
+
   <div id="loginView" class="login-wrap">
     <form id="loginForm" class="login-box">
       <div class="brand-row">
-        <img src="/freedesk-logo.svg" alt="XFreeDesk" />
+        <img src="./freedesk-logo.svg" alt="XFreeDesk" />
         <span>XFreeDesk 控制台</span>
       </div>
-      <p>输入管理员密码进入控制台，管理设备、用户、访问量与版本分发。</p>
       <input id="adminPwd" type="password" placeholder="管理员密码" autocomplete="current-password" required />
       <div id="loginErr" class="err"></div>
       <button type="submit" class="btn-primary">登录</button>
@@ -201,10 +290,16 @@
   <div id="adminShell" class="shell hidden">
     <header class="topbar">
       <div class="brand-row">
-        <img src="/freedesk-logo.svg" alt="XFreeDesk" />
+        <img src="./freedesk-logo.svg" alt="XFreeDesk" />
         <span>XFreeDesk 控制台</span>
       </div>
       <div class="tb-right">
+        <label class="sync-pill" title="每 15 秒自动刷新一次">
+          <span class="dot-live"></span>
+          <input type="checkbox" id="chkAutoRefresh" checked />
+          <span>自动刷新</span>
+        </label>
+        <span id="lastSyncTime" class="mono">-</span>
         <a href="/" target="_blank" class="btn-outline">官网</a>
         <button id="btnRefresh" class="btn-outline" type="button">刷新</button>
         <button id="btnLogout" class="btn-outline" type="button">退出</button>
@@ -213,10 +308,26 @@
 
     <div class="body-wrap">
       <aside class="sidebar">
-        <button class="sb-btn active" data-tab="overview"><span>仪表盘</span></button>
-        <button class="sb-btn" data-tab="devices"><span>设备管理</span><span class="sb-badge" id="cntDevices">0</span></button>
-        <button class="sb-btn" data-tab="users"><span>用户管理</span><span class="sb-badge" id="cntUsers">0</span></button>
-        <button class="sb-btn" data-tab="releases"><span>访问与日志</span><span class="sb-badge" id="cntVisits">0</span></button>
+        <button class="sb-btn active" data-tab="overview">
+          <span class="sb-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>仪表盘</span>
+        </button>
+        <button class="sb-btn" data-tab="devices">
+          <span class="sb-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>设备管理</span>
+          <span class="sb-badge" id="cntDevices">0</span>
+        </button>
+        <button class="sb-btn" data-tab="users">
+          <span class="sb-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>用户管理</span>
+          <span class="sb-badge" id="cntUsers">0</span>
+        </button>
+        <button class="sb-btn" data-tab="releases">
+          <span class="sb-left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>访问与日志</span>
+          <span class="sb-badge" id="cntVisits">0</span>
+        </button>
+        <div class="sb-spacer"></div>
+        <div class="sb-meta">
+          <span>当前在线率</span>
+          <strong id="sbOnlineRatio">0% (0 / 0)</strong>
+        </div>
       </aside>
 
       <main class="main">
@@ -224,22 +335,34 @@
         <section class="tab-page active" id="tab-overview">
           <div class="kpi-grid">
             <div class="kpi">
-              <span class="kpi-lbl">今日访问量</span>
+              <div class="kpi-top">
+                <span class="kpi-lbl">今日访问量</span>
+                <span class="kpi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></span>
+              </div>
               <span class="kpi-val" id="kpiTodayUv">0</span>
               <span class="kpi-sub" id="kpiUvSub">累计访问 0</span>
             </div>
             <div class="kpi">
-              <span class="kpi-lbl">在线设备</span>
+              <div class="kpi-top">
+                <span class="kpi-lbl">在线设备</span>
+                <span class="kpi-ico green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
+              </div>
               <span class="kpi-val" id="kpiOnline">0</span>
               <span class="kpi-sub" id="kpiOnlineSub">已绑定 0 台</span>
             </div>
             <div class="kpi">
-              <span class="kpi-lbl">注册用户</span>
+              <div class="kpi-top">
+                <span class="kpi-lbl">注册用户</span>
+                <span class="kpi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
+              </div>
               <span class="kpi-val" id="kpiUsers">0</span>
               <span class="kpi-sub" id="kpiUsersSub">今日活跃 0 人</span>
             </div>
             <div class="kpi">
-              <span class="kpi-lbl">客户端下载</span>
+              <div class="kpi-top">
+                <span class="kpi-lbl">客户端下载</span>
+                <span class="kpi-ico amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
+              </div>
               <span class="kpi-val" id="kpiDownloads">0</span>
               <span class="kpi-sub" id="kpiDownloadsSub">今日下载 0 次</span>
             </div>
@@ -249,39 +372,69 @@
             <div class="panel">
               <div class="panel-hd">
                 <h3>近 7 日趋势</h3>
-                <div class="seg" id="trendTabs">
-                  <button type="button" class="active" data-metric="visits">访问量</button>
-                  <button type="button" data-metric="logins">活跃用户</button>
-                  <button type="button" data-metric="downloads">下载量</button>
+                <div class="toolbar">
+                  <div class="seg" id="chartStyleTabs">
+                    <button type="button" class="active" data-style="area">折线</button>
+                    <button type="button" data-style="bar">柱状</button>
+                  </div>
+                  <div class="seg" id="trendTabs">
+                    <button type="button" class="active" data-metric="visits">访问量</button>
+                    <button type="button" data-metric="logins">活跃用户</button>
+                    <button type="button" data-metric="downloads">下载量</button>
+                  </div>
                 </div>
               </div>
-              <div class="panel-body"><div class="bars" id="dailyChart"></div></div>
+              <div class="panel-body"><div id="dailyChartWrap"></div></div>
             </div>
 
             <div class="panel">
               <div class="panel-hd"><h3>设备与地区分布</h3></div>
-              <div class="panel-body" style="display:flex;flex-direction:column;gap:16px">
+              <div class="panel-body" style="display:flex;flex-direction:column;gap:14px">
                 <div class="rank-list" id="platformList"></div>
                 <div style="border-top:1px solid var(--border);padding-top:12px" class="rank-list" id="regionList"></div>
               </div>
+            </div>
+          </div>
+
+          <div class="grid-even">
+            <div class="panel">
+              <div class="panel-hd">
+                <h3>实时在线设备</h3>
+                <span class="panel-hd-sub" id="ovOnlineHint">0 台在线</span>
+              </div>
+              <div class="table-wrap table-compact">
+                <table>
+                  <thead><tr><th>设备代码</th><th>名称</th><th>平台</th><th>IP / 归属地</th><th>操作</th></tr></thead>
+                  <tbody id="ovOnlineBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-hd">
+                <h3>最新动态</h3>
+                <span class="panel-hd-sub">登录与下载事件</span>
+              </div>
+              <div class="panel-body"><div class="feed-list" id="recentFeed"></div></div>
             </div>
           </div>
         </section>
 
         <!-- 2. 设备管理 -->
         <section class="tab-page" id="tab-devices">
-          <div class="page-head" style="justify-content:flex-end">
+          <div class="toolbar-row">
+            <div class="seg" id="devScopeTabs">
+              <button type="button" class="active" data-scope="bound">已绑定设备</button>
+              <button type="button" data-scope="online">仅看在线</button>
+            </div>
             <div class="toolbar">
-              <div class="seg" id="devScopeTabs">
-                <button type="button" class="active" data-scope="bound">已绑定设备</button>
-                <button type="button" class="seg-item" data-scope="online">仅看在线</button>
-              </div>
               <input id="deviceSearch" class="inp" placeholder="搜索账号 / 昵称 / 设备代码 / 名称" />
               <select id="devicePlat" class="sel">
                 <option value="all">全部平台</option>
                 <option value="win32">Windows</option>
                 <option value="darwin">macOS</option>
               </select>
+              <button type="button" class="btn-outline" id="btnExportDevices">导出 CSV</button>
             </div>
           </div>
 
@@ -313,9 +466,16 @@
 
         <!-- 3. 用户管理 -->
         <section class="tab-page" id="tab-users">
-          <div class="page-head" style="justify-content:flex-end">
+          <div class="toolbar-row">
+            <div class="seg" id="userMethodTabs">
+              <button type="button" class="active" data-method="all">全部</button>
+              <button type="button" data-method="email">邮箱</button>
+              <button type="button" data-method="phone">手机</button>
+              <button type="button" data-method="wechat">微信</button>
+            </div>
             <div class="toolbar">
               <input id="userSearch" class="inp" placeholder="搜索账号 / 昵称" />
+              <button type="button" class="btn-outline" id="btnExportUsers">导出 CSV</button>
             </div>
           </div>
           <div class="panel">
@@ -325,16 +485,24 @@
                 <tbody id="usersBody"></tbody>
               </table>
             </div>
+            <div class="pager">
+              <span id="userPageInfo">第 1 / 1 页</span>
+              <div class="toolbar">
+                <button type="button" class="btn-outline" id="btnUserPrev">上一页</button>
+                <button type="button" class="btn-outline" id="btnUserNext">下一页</button>
+              </div>
+            </div>
           </div>
         </section>
 
         <!-- 4. 访问与日志 -->
         <section class="tab-page" id="tab-releases">
-          <div class="grid-2" style="grid-template-columns: 1fr 1.35fr;">
+          <div class="grid-2" style="grid-template-columns: 1fr 1.45fr;">
             <div class="panel">
               <div class="panel-hd"><h3>下载统计</h3></div>
               <div class="panel-body">
                 <div class="dl-sum-grid" id="dlSummaryGrid"></div>
+                <div class="split-ratio"><div class="split-win" id="splitWinBar" style="width:50%"></div><div class="split-mac" id="splitMacBar" style="width:50%"></div></div>
                 <div class="rank-list" id="dlRankList"></div>
               </div>
             </div>
@@ -344,11 +512,14 @@
                   <button type="button" class="active" data-ltype="visits">访问日志</button>
                   <button type="button" data-ltype="logins">登录日志</button>
                 </div>
-                <span id="logCountInfo">0 条</span>
+                <div class="toolbar">
+                  <input id="logSearch" class="inp" style="width:185px" placeholder="筛选 IP / 归属地 / 账号" />
+                  <span class="panel-hd-sub" id="logCountInfo">0 条</span>
+                </div>
               </div>
               <div class="table-wrap table-fixed">
                 <table>
-                  <thead id="logHead"><tr><th>时间</th><th>IP</th><th>归属地</th><th>路径</th></tr></thead>
+                  <thead id="logHead"><tr><th>时间</th><th>IP</th><th>归属地</th><th>访问路径</th></tr></thead>
                   <tbody id="logBody"></tbody>
                 </table>
               </div>
@@ -366,13 +537,35 @@
     </div>
   </div>
 
+  <!-- 通用交互弹窗 -->
+  <div id="actionModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="modalTitle">操作确认</h3>
+      <p id="modalDesc"></p>
+      <input id="modalInput" type="password" class="hidden" placeholder="请输入新密码（至少 6 位）" />
+      <div class="modal-actions">
+        <button type="button" class="btn-outline" id="btnModalCancel">取消</button>
+        <button type="button" class="btn-primary" id="btnModalOk">确定</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const TOKEN_KEY = 'xfreedesk_admin_token';
     let ov = null;
     let trendMetric = 'visits';
+    let chartStyle = 'area';
     let devScope = 'bound';
     let devPage = 1;
     const devPageSize = 25;
+    let lastDevicesItems = [];
+    let userMethodFilter = 'all';
+    let userPage = 1;
+    const userPageSize = 15;
+    let logType = 'visits';
+    let logPage = 1;
+    const logPageSize = 12;
+    let autoRefreshTimer = null;
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const fmtTime = (ms) => {
@@ -381,12 +574,68 @@
       const p = (n) => String(n).padStart(2, '0');
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
     };
+    const fmtClock = (d = new Date()) => {
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    };
     const dayKey = (ms) => {
       const d = new Date(Number(ms));
       return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
     };
-    const platTag = (p) => /darwin|mac/i.test(p) ? '<span class="tag blue">macOS</span>' : /win/i.test(p) ? '<span class="tag blue">Windows</span>' : `<span class="tag off">${esc(p || '-')}</span>`;
+    const platTag = (p) => /darwin|mac/i.test(p) ? '<span class="tag dark">macOS</span>' : /win/i.test(p) ? '<span class="tag blue">Windows</span>' : `<span class="tag off">${esc(p || '-')}</span>`;
     const methodTxt = (m) => ({ email: '邮箱', wechat: '微信', phone: '手机', password: '密码' }[m] || m || '-');
+
+    function showToast(msg) {
+      const el = document.getElementById('toastBox');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    function openActionModal({ title, desc, needInput = false, danger = false, confirmText = '确定' }) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById('actionModal');
+        const inp = document.getElementById('modalInput');
+        const okBtn = document.getElementById('btnModalOk');
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalDesc').textContent = desc;
+        inp.value = '';
+        inp.classList.toggle('hidden', !needInput);
+        okBtn.className = danger ? 'btn-danger' : 'btn-primary';
+        okBtn.textContent = confirmText;
+        modal.classList.remove('hidden');
+        if (needInput) setTimeout(() => inp.focus(), 50);
+
+        const cleanup = (val) => {
+          modal.classList.add('hidden');
+          okBtn.onclick = null;
+          document.getElementById('btnModalCancel').onclick = null;
+          resolve(val);
+        };
+        document.getElementById('btnModalCancel').onclick = () => cleanup(null);
+        okBtn.onclick = () => cleanup(needInput ? inp.value : true);
+      });
+    }
+
+    window.copyText = async (txt) => {
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast(`已复制 ${txt}`);
+      } catch {
+        showToast('复制失败');
+      }
+    };
+
+    function downloadCsv(filename, headers, rows) {
+      const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [headers.map(csvCell).join(','), ...rows.map((r) => r.map(csvCell).join(','))];
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    }
 
     document.querySelectorAll('.sb-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -406,6 +655,15 @@
       });
     });
 
+    document.querySelectorAll('#chartStyleTabs button').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#chartStyleTabs button').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        chartStyle = b.dataset.style;
+        renderTrend();
+      });
+    });
+
     document.querySelectorAll('#devScopeTabs button').forEach((b) => {
       b.addEventListener('click', () => {
         document.querySelectorAll('#devScopeTabs button').forEach((x) => x.classList.remove('active'));
@@ -415,6 +673,26 @@
         document.getElementById('onlineDevicesPanel').classList.toggle('hidden', devScope !== 'online');
         if (devScope === 'bound') void loadBoundDevices();
         else renderOnlineDevices();
+      });
+    });
+
+    document.querySelectorAll('#userMethodTabs button').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#userMethodTabs button').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        userMethodFilter = b.dataset.method || 'all';
+        userPage = 1;
+        renderUsers();
+      });
+    });
+
+    document.querySelectorAll('#logTypeTabs button').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('#logTypeTabs button').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        logType = b.dataset.ltype || 'visits';
+        logPage = 1;
+        renderLogs();
       });
     });
 
@@ -430,12 +708,63 @@
 
     function renderTrend() {
       const daily = ov?.summary?.dailyStats || [];
+      const wrap = document.getElementById('dailyChartWrap');
+      if (!daily.length) { wrap.innerHTML = '<div class="empty">暂无趋势数据</div>'; return; }
       const max = Math.max(1, ...daily.map((d) => Number(d[trendMetric] || 0)));
-      document.getElementById('dailyChart').innerHTML = daily.map((d) => {
+
+      if (chartStyle === 'bar') {
+        wrap.innerHTML = `<div class="bars">${daily.map((d) => {
+          const v = Number(d[trendMetric] || 0);
+          const h = Math.max(4, Math.round((v / max) * 100));
+          return `<div class="bar-col"><span class="bar-v">${v}</span><div class="bar-t"><div class="bar-f" style="height:${h}%"></div></div><span class="bar-l">${esc(d.date)}</span></div>`;
+        }).join('')}</div>`;
+        return;
+      }
+
+      const W = 560, H = 165, padL = 24, padR = 24, padT = 22, padB = 28;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const pts = daily.map((d, i) => {
         const v = Number(d[trendMetric] || 0);
-        const h = Math.max(4, Math.round((v / max) * 100));
-        return `<div class="bar-col"><span class="bar-v">${v}</span><div class="bar-t"><div class="bar-f" style="height:${h}%"></div></div><span class="bar-l">${esc(d.date)}</span></div>`;
-      }).join('');
+        const x = daily.length === 1 ? W / 2 : padL + (i / (daily.length - 1)) * plotW;
+        const y = padT + plotH - (v / max) * plotH;
+        return { x, y, v, label: d.date };
+      });
+      const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const areaD = `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+
+      wrap.innerHTML = `<div class="svg-chart-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <defs><linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.24"/><stop offset="100%" stop-color="#2563eb" stop-opacity="0.01"/></linearGradient></defs>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>
+        <path d="${areaD}" fill="url(#areaGrad)"/>
+        <path d="${lineD}" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        ${pts.map((p) => `
+          <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#fff" stroke="#2563eb" stroke-width="2.5"/>
+          <text x="${p.x.toFixed(1)}" y="${(p.y - 10).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">${p.v}</text>
+          <text x="${p.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#64748b">${esc(p.label)}</text>
+        `).join('')}
+      </svg></div>`;
+    }
+
+    function renderOverviewExtras() {
+      const peers = ov?.onlinePeers || [];
+      document.getElementById('ovOnlineHint').textContent = `${peers.length} 台在线`;
+      document.getElementById('ovOnlineBody').innerHTML = peers.slice(0, 8).map((p) => `<tr>
+        <td><span class="mono">${esc(p.deviceId)}</span> <button class="btn-xs gray" onclick="copyText('${esc(p.deviceId)}')">复制</button></td>
+        <td>${esc(p.deviceName)}</td>
+        <td>${platTag(p.platform)}</td>
+        <td class="loc-cell">${esc(p.ip)} · ${esc(p.location || '-')}</td>
+        <td><button class="btn-xs red" onclick="kickPeer('${esc(p.deviceId)}')">踢下线</button></td>
+      </tr>`).join('') || '<tr><td colspan="5" class="empty">当前无在线设备</td></tr>';
+
+      const logins = (ov?.summary?.recentLogins || []).slice(0, 5).map((l) => ({
+        ts: l.createdAt,
+        badge: '<span class="tag blue">登录</span>',
+        text: `${l.identifier} (${methodTxt(l.method)}) · ${l.location || l.ip}`,
+      }));
+      const feedEl = document.getElementById('recentFeed');
+      feedEl.innerHTML = logins.length
+        ? logins.map((f) => `<div class="feed-item"><div class="feed-left">${f.badge}<span>${esc(f.text)}</span></div><span class="feed-time">${fmtTime(f.ts)}</span></div>`).join('')
+        : '<div class="empty">暂无动态</div>';
     }
 
     async function loadBoundDevices() {
@@ -443,14 +772,15 @@
       const plat = document.getElementById('devicePlat').value;
       const data = await adminFetch(`/api/admin/devices?q=${encodeURIComponent(q)}&platform=${encodeURIComponent(plat)}&page=${devPage}&pageSize=${devPageSize}`);
       if (!data.ok) return;
+      lastDevicesItems = data.items || [];
       const total = Number(data.total || 0);
       const pages = Math.max(1, Math.ceil(total / devPageSize));
       document.getElementById('devPageInfo').textContent = `第 ${devPage} / ${pages} 页 · 共 ${total} 台`;
       document.getElementById('btnDevPrev').disabled = devPage <= 1;
       document.getElementById('btnDevNext').disabled = devPage >= pages;
-      document.getElementById('boundDevicesBody').innerHTML = (data.items || []).length
-        ? data.items.map((d) => `<tr>
-            <td class="mono">${esc(d.deviceId)}</td>
+      document.getElementById('boundDevicesBody').innerHTML = lastDevicesItems.length
+        ? lastDevicesItems.map((d) => `<tr>
+            <td><span class="mono">${esc(d.deviceId)}</span> <button class="btn-xs gray" onclick="copyText('${esc(d.deviceId)}')">复制</button></td>
             <td>${esc(d.deviceName)}</td>
             <td>${platTag(d.platform)}</td>
             <td><b>${esc(d.userIdentifier || d.userId)}</b> <span style="color:var(--muted)">(${esc(d.userDisplayName || '-')})</span></td>
@@ -473,7 +803,7 @@
       });
       document.getElementById('onlineDevicesBody').innerHTML = rows.length
         ? rows.map((p) => `<tr>
-            <td class="mono">${esc(p.deviceId)}</td>
+            <td><span class="mono">${esc(p.deviceId)}</span> <button class="btn-xs gray" onclick="copyText('${esc(p.deviceId)}')">复制</button></td>
             <td>${esc(p.deviceName)}</td>
             <td>${platTag(p.platform)}</td>
             <td class="mono">${esc(p.ip)}</td>
@@ -484,15 +814,27 @@
         : '<tr><td colspan="7" class="empty">暂无在线设备</td></tr>';
     }
 
-    function renderUsers() {
+    function getFilteredUsers() {
       const q = document.getElementById('userSearch').value.trim().toLowerCase();
+      return (ov?.summary?.recentUsers || []).filter((u) => {
+        if (userMethodFilter !== 'all' && u.method !== userMethodFilter) return false;
+        return !q || [u.identifier, u.displayName].some((x) => String(x || '').toLowerCase().includes(q));
+      });
+    }
+
+    function renderUsers() {
       const devCnt = new Map();
       for (const d of (ov?.summary?.recentDevices || [])) devCnt.set(d.userId, (devCnt.get(d.userId) || 0) + 1);
-      const rows = (ov?.summary?.recentUsers || []).filter((u) =>
-        !q || [u.identifier, u.displayName].some((x) => String(x || '').toLowerCase().includes(q))
-      );
-      document.getElementById('usersBody').innerHTML = rows.length
-        ? rows.map((u) => `<tr>
+      const rows = getFilteredUsers();
+      const pages = Math.max(1, Math.ceil(rows.length / userPageSize));
+      if (userPage > pages) userPage = pages;
+      const slice = rows.slice((userPage - 1) * userPageSize, userPage * userPageSize);
+      document.getElementById('userPageInfo').textContent = `第 ${userPage} / ${pages} 页 · 共 ${rows.length} 人`;
+      document.getElementById('btnUserPrev').disabled = userPage <= 1;
+      document.getElementById('btnUserNext').disabled = userPage >= pages;
+
+      document.getElementById('usersBody').innerHTML = slice.length
+        ? slice.map((u) => `<tr>
             <td><b>${esc(u.identifier)}</b></td>
             <td>${esc(u.displayName)}</td>
             <td><span class="tag blue">${esc(methodTxt(u.method))}</span></td>
@@ -503,26 +845,13 @@
               <button class="btn-xs red" onclick="deleteUser('${esc(u.id)}','${esc(u.identifier)}')">删除</button>
             </td>
           </tr>`).join('')
-        : '<tr><td colspan="6" class="empty">暂无用户</td></tr>';
+        : '<tr><td colspan="6" class="empty">暂无匹配用户</td></tr>';
     }
-
-    let logType = 'visits';
-    let logPage = 1;
-    const logPageSize = 12;
-
-    document.querySelectorAll('#logTypeTabs button').forEach((b) => {
-      b.addEventListener('click', () => {
-        document.querySelectorAll('#logTypeTabs button').forEach((x) => x.classList.remove('active'));
-        b.classList.add('active');
-        logType = b.dataset.ltype || 'visits';
-        logPage = 1;
-        renderLogs();
-      });
-    });
 
     function renderLogs() {
       if (!ov) return;
       const s = ov.summary;
+      const q = document.getElementById('logSearch').value.trim().toLowerCase();
       const head = document.getElementById('logHead');
       const body = document.getElementById('logBody');
       let rows = [];
@@ -530,14 +859,13 @@
         head.innerHTML = '<tr><th>时间</th><th>IP</th><th>归属地</th><th>访问路径</th></tr>';
         const dedup = new Map();
         for (const v of (s.recentVisits || [])) {
-          const dk = dayKey(v.createdAt);
-          const key = `${dk}|${v.ip}|${v.path}`;
+          const key = `${dayKey(v.createdAt)}|${v.ip}|${v.path}`;
           if (!dedup.has(key)) dedup.set(key, v);
         }
-        rows = Array.from(dedup.values());
+        rows = Array.from(dedup.values()).filter((v) => !q || [v.ip, v.location, v.path].some((x) => String(x || '').toLowerCase().includes(q)));
       } else {
         head.innerHTML = '<tr><th>时间</th><th>账号</th><th>方式</th><th>IP / 归属地</th></tr>';
-        rows = s.recentLogins || [];
+        rows = (s.recentLogins || []).filter((l) => !q || [l.identifier, l.ip, l.location].some((x) => String(x || '').toLowerCase().includes(q)));
       }
       const total = rows.length;
       const pages = Math.max(1, Math.ceil(total / logPageSize));
@@ -568,12 +896,14 @@
     function renderReleasesAndUv() {
       const s = ov.summary;
       const dlRows = s.downloadBreakdown || [];
-      let winDl = 0;
-      let macDl = 0;
+      let winDl = 0, macDl = 0;
       for (const r of dlRows) {
         if (/\.dmg$/i.test(r.name)) macDl += Number(r.count || 0);
         else if (/\.exe$/i.test(r.name)) winDl += Number(r.count || 0);
       }
+      const totalOs = Math.max(1, winDl + macDl);
+      document.getElementById('splitWinBar').style.width = `${Math.round((winDl / totalOs) * 100)}%`;
+      document.getElementById('splitMacBar').style.width = `${Math.round((macDl / totalOs) * 100)}%`;
       document.getElementById('dlSummaryGrid').innerHTML = `
         <div class="dl-sum-box"><span>总下载次数</span><strong>${s.totalDownloads ?? 0}</strong></div>
         <div class="dl-sum-box"><span>Windows</span><strong>${winDl}</strong></div>
@@ -585,22 +915,29 @@
 
     function renderAll() {
       const s = ov.summary;
+      const totalDevs = s.totalDevices ?? (s.recentDevices || []).length;
+      const onlineCnt = ov.onlineCount ?? 0;
+      const onlinePct = totalDevs > 0 ? Math.min(100, Math.round((onlineCnt / totalDevs) * 100)) : 0;
+
       document.getElementById('kpiTodayUv').textContent = String(s.todayUniqueVisits ?? 0);
       document.getElementById('kpiUvSub').textContent = `累计访问 ${s.totalUniqueVisits ?? 0}`;
-      document.getElementById('kpiOnline').textContent = String(ov.onlineCount ?? 0);
-      document.getElementById('kpiOnlineSub').textContent = `已绑定 ${s.totalDevices ?? (s.recentDevices || []).length} 台`;
+      document.getElementById('kpiOnline').textContent = String(onlineCnt);
+      document.getElementById('kpiOnlineSub').textContent = `已绑定 ${totalDevs} 台 · 在线率 ${onlinePct}%`;
       document.getElementById('kpiUsers').textContent = String(s.totalUsers ?? 0);
       document.getElementById('kpiUsersSub').textContent = `今日活跃 ${s.todayActiveUsers ?? 0} 人`;
       document.getElementById('kpiDownloads').textContent = String(s.totalDownloads ?? 0);
       document.getElementById('kpiDownloadsSub').textContent = `今日下载 ${s.todayDownloads ?? 0} 次`;
 
-      document.getElementById('cntDevices').textContent = String(s.totalDevices ?? ov.onlineCount ?? 0);
+      document.getElementById('cntDevices').textContent = String(totalDevs);
       document.getElementById('cntUsers').textContent = String(s.totalUsers ?? 0);
       document.getElementById('cntVisits').textContent = String(s.todayUniqueVisits ?? 0);
+      document.getElementById('sbOnlineRatio').textContent = `${onlinePct}% (${onlineCnt} / ${totalDevs})`;
+      document.getElementById('lastSyncTime').textContent = `同步于 ${fmtClock()}`;
 
       renderTrend();
       renderRank('platformList', ov.platformStats, 'platform', '暂无设备数据');
       renderRank('regionList', (ov.regionStats || []).slice(0, 5), 'region', '暂无地区数据');
+      renderOverviewExtras();
       renderUsers();
       renderReleasesAndUv();
       if (devScope === 'bound') void loadBoundDevices();
@@ -624,6 +961,15 @@
       renderAll();
     }
 
+    function resetAutoRefresh() {
+      if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+      if (document.getElementById('chkAutoRefresh')?.checked) {
+        autoRefreshTimer = setInterval(() => {
+          if (!document.getElementById('adminShell').classList.contains('hidden')) void loadOverview();
+        }, 15000);
+      }
+    }
+
     window.jumpUserDevices = (identifier) => {
       document.querySelectorAll('.sb-btn').forEach((b) => b.classList.remove('active'));
       document.querySelectorAll('.tab-page').forEach((p) => p.classList.remove('active'));
@@ -638,29 +984,33 @@
       void loadBoundDevices();
     };
     window.unbindDev = async (userId, deviceId) => {
-      if (!confirm(`确定解绑设备 ${deviceId}？`)) return;
+      const ok = await openActionModal({ title: '解绑设备', desc: `确定解绑设备 ${deviceId}？解绑后需重新登录绑定。`, danger: true, confirmText: '解绑' });
+      if (!ok) return;
       const res = await adminFetch('/api/admin/devices/unbind', { method: 'POST', body: JSON.stringify({ userId, deviceId }) });
-      if (res.ok) await loadOverview();
+      if (res.ok) { showToast('已解绑设备'); await loadOverview(); }
     };
     window.kickPeer = async (deviceId) => {
-      if (!confirm(`确定将设备 ${deviceId} 踢下线？`)) return;
+      const ok = await openActionModal({ title: '踢下线', desc: `确定断开设备 ${deviceId} 的信令连接？`, danger: true, confirmText: '踢下线' });
+      if (!ok) return;
       await adminFetch('/api/admin/peers/kick', { method: 'POST', body: JSON.stringify({ deviceId }) });
+      showToast(`已将 ${deviceId} 踢下线`);
       await loadOverview();
     };
     window.resetUserPwd = async (userId, identifier) => {
-      const pwd = prompt(`为 ${identifier} 设置新密码（至少 6 位）：`);
-      if (!pwd || pwd.length < 6) return;
+      const pwd = await openActionModal({ title: '重置用户密码', desc: `为账号 ${identifier} 设置新密码（至少 6 位）：`, needInput: true, confirmText: '保存密码' });
+      if (!pwd || pwd.length < 6) { if (pwd !== null) showToast('密码至少需要 6 位'); return; }
       const res = await adminFetch('/api/admin/users/reset-password', { method: 'POST', body: JSON.stringify({ userId, newPassword: pwd }) });
-      alert(res.ok ? '已重置' : (res.error || '失败'));
+      showToast(res.ok ? '密码已重置' : (res.error || '操作失败'));
     };
     window.deleteUser = async (userId, identifier) => {
-      if (!confirm(`确定删除用户 ${identifier}？`)) return;
+      const ok = await openActionModal({ title: '删除用户', desc: `确定永久删除用户 ${identifier} 及其绑定关系？此操作不可撤销。`, danger: true, confirmText: '永久删除' });
+      if (!ok) return;
       const res = await adminFetch('/api/admin/users/delete', { method: 'POST', body: JSON.stringify({ userId }) });
-      if (res.ok) await loadOverview();
+      if (res.ok) { showToast('已删除用户'); await loadOverview(); }
     };
 
     function showLogin() { document.getElementById('loginView').classList.remove('hidden'); document.getElementById('adminShell').classList.add('hidden'); }
-    function showAdmin() { document.getElementById('loginView').classList.add('hidden'); document.getElementById('adminShell').classList.remove('hidden'); }
+    function showAdmin() { document.getElementById('loginView').classList.add('hidden'); document.getElementById('adminShell').classList.remove('hidden'); resetAutoRefresh(); }
 
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -676,15 +1026,29 @@
       await loadOverview();
     });
 
-    document.getElementById('btnRefresh').addEventListener('click', () => void loadOverview());
+    document.getElementById('chkAutoRefresh').addEventListener('change', resetAutoRefresh);
+    document.getElementById('btnRefresh').addEventListener('click', () => { void loadOverview(); showToast('数据已刷新'); });
     document.getElementById('btnLogout').addEventListener('click', () => { localStorage.removeItem(TOKEN_KEY); showLogin(); });
     document.getElementById('deviceSearch').addEventListener('input', () => { devPage = 1; if (devScope === 'bound') void loadBoundDevices(); else renderOnlineDevices(); });
     document.getElementById('devicePlat').addEventListener('change', () => { devPage = 1; if (devScope === 'bound') void loadBoundDevices(); else renderOnlineDevices(); });
     document.getElementById('btnDevPrev').addEventListener('click', () => { if (devPage > 1) { devPage--; void loadBoundDevices(); } });
     document.getElementById('btnDevNext').addEventListener('click', () => { devPage++; void loadBoundDevices(); });
+    document.getElementById('btnUserPrev').addEventListener('click', () => { if (userPage > 1) { userPage--; renderUsers(); } });
+    document.getElementById('btnUserNext').addEventListener('click', () => { userPage++; renderUsers(); });
+    document.getElementById('userSearch').addEventListener('input', () => { userPage = 1; renderUsers(); });
+    document.getElementById('logSearch').addEventListener('input', () => { logPage = 1; renderLogs(); });
     document.getElementById('btnLogPrev').addEventListener('click', () => { if (logPage > 1) { logPage--; renderLogs(); } });
     document.getElementById('btnLogNext').addEventListener('click', () => { logPage++; renderLogs(); });
-    document.getElementById('userSearch').addEventListener('input', () => renderUsers());
+    document.getElementById('btnExportDevices').addEventListener('click', () => {
+      const list = devScope === 'bound' ? lastDevicesItems : (ov?.onlinePeers || []);
+      downloadCsv(`xfreedesk_devices_${Date.now()}.csv`, ['设备代码', '设备名称', '平台', '状态/IP'], list.map((d) => [d.deviceId, d.deviceName, d.platform, d.ip || (d.online ? '在线' : '离线')]));
+      showToast('已导出设备 CSV');
+    });
+    document.getElementById('btnExportUsers').addEventListener('click', () => {
+      const list = getFilteredUsers();
+      downloadCsv(`xfreedesk_users_${Date.now()}.csv`, ['账号', '昵称', '登录方式', '注册时间'], list.map((u) => [u.identifier, u.displayName, methodTxt(u.method), fmtTime(u.createdAt)]));
+      showToast('已导出用户 CSV');
+    });
 
     if (localStorage.getItem(TOKEN_KEY)) {
       showAdmin();

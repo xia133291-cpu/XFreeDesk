@@ -1,6 +1,6 @@
 {
   "name": "xfreedesk",
-  "version": "0.4.64",
+  "version": "0.4.69",
   "description": "XFreeDesk - 原画质跨平台远程桌面 (Windows / macOS)",
   "main": "dist/main/main.js",
   "scripts": {
@@ -22,7 +22,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "http://121.41.198.211:9420/updates/"
+        "url": "http://39.97.175.255:9420/updates/"
       }
     ],
     "files": [

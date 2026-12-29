@@ -76,16 +76,38 @@
       </div>
     </div>
 
+    <button id="fsTopHandle" class="fs-top-handle hidden" type="button" title="展开控制工具栏 (Esc 退出全屏)">
+      <span class="fs-handle-bar"></span>
+      <span>工具栏</span>
+    </button>
+
     <div id="sessionToolbarDrawer" class="session-toolbar-drawer">
       <label class="dock-toggle" title="远程键鼠控制">
         <input id="tbEnableControl" type="checkbox" checked />
         <i data-lucide="mouse-pointer" class="ico-xs"></i>
         <span>键鼠</span>
       </label>
-      <label class="dock-toggle" title="1:1 原像素显示">
-        <input id="tbPixelPerfect" type="checkbox" />
-        <span>1:1</span>
-      </label>
+      <input id="tbPixelPerfect" type="checkbox" class="hidden" />
+      <select id="tbScaleSelect" class="dock-select" title="画面显示与缩放">
+        <option value="fit" selected>显示: 适应窗口</option>
+        <option value="fill">显示: 铺满窗口</option>
+        <option value="1">缩放: 100% (1:1)</option>
+        <option value="0.5">缩放: 50%</option>
+        <option value="0.75">缩放: 75%</option>
+        <option value="1.25">缩放: 125%</option>
+        <option value="1.5">缩放: 150%</option>
+        <option value="2">缩放: 200%</option>
+      </select>
+      <select id="tbResolutionSelect" class="dock-select" title="调节远程输出分辨率">
+        <option value="native" selected>分辨率: 原始</option>
+        <option value="fit-window">分辨率: 跟随窗口</option>
+        <option value="3840x2160">3840×2160 (4K)</option>
+        <option value="2560x1440">2560×1440 (2K)</option>
+        <option value="1920x1200">1920×1200</option>
+        <option value="1920x1080">1920×1080 (1080P)</option>
+        <option value="1600x900">1600×900</option>
+        <option value="1280x720">1280×720 (720P)</option>
+      </select>
       <select id="tbShortcutSelect" class="dock-select" title="发送快捷键">
         <option value="">快捷键</option>
         <option value="win-d">Win + D</option>
@@ -115,7 +137,7 @@
       <button id="tbDisconnect" class="dock-btn danger"><i data-lucide="log-out" class="ico-xs"></i> 结束会话</button>
     </div>
 
-    <div id="stageContainer" class="stage-container fit-mode">
+    <div id="stageContainer" class="stage-container contain-mode">
       <div id="sessionLoadingMask" class="session-loading-mask">
         <div class="progress-ring spinning">
           <div class="ring-inner"><i data-lucide="monitor" class="ico-lg"></i></div>

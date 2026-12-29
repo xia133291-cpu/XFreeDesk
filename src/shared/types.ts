@@ -212,4 +212,5 @@ export type RemoteInputEvent =
   | { type: 'multi-stream-mode'; enabled: boolean }
   | { type: 'display-streams'; map: Array<{ streamId: string; displayId: string }> }
   | { type: 'displays-info'; displays: Array<{ id: string; name: string; res: string }>; activeId: string }
-  | { type: 'privacy-screen-toggle'; enabled: boolean };
+  | { type: 'privacy-screen-toggle'; enabled: boolean }
+  | { type: 'set-resolution'; mode: 'native' | 'fit-window' | 'fixed'; width?: number; height?: number };

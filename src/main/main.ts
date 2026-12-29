@@ -91,6 +91,19 @@ process.on('unhandledRejection', (reason) => {
   console.error('[main] unhandledRejection:', reason);
 });
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
+
 app.whenReady().then(async () => {
   configStore = new ConfigStore();
   const cfg = configStore.get();
@@ -368,7 +381,7 @@ function sendUpdateStatus(payload: Record<string, unknown>): void {
 async function checkMacUpdate(): Promise<void> {
   sendUpdateStatus({ state: 'checking' });
   try {
-    const res = await fetch('http://121.41.198.211:9420/updates/latest-mac.yml');
+    const res = await fetch('http://39.97.175.255:9420/updates/latest-mac.yml');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     const m = text.match(/^version:\s*([^\r\n]+)/m);
@@ -398,7 +411,7 @@ async function downloadMacUpdate(): Promise<void> {
   const dmgName = process.arch === 'arm64'
     ? `XFreeDesk-${lastAvailableVersion}-arm64.dmg`
     : `XFreeDesk-${lastAvailableVersion}.dmg`;
-  const url = `http://121.41.198.211:9420/updates/${encodeURIComponent(dmgName)}`;
+  const url = `http://39.97.175.255:9420/updates/${encodeURIComponent(dmgName)}`;
   const dest = path.join(app.getPath('downloads'), dmgName);
   try {
     const res = await fetch(url);
@@ -1087,8 +1100,8 @@ ipcMain.handle('start-native-core', async (_ev, opts: {
     '--session', opts.sessionId,
     '--secret', opts.secret,
     '--relay-ws', opts.relayWsUrl,
-    '--udp-relay', opts.udpRelay || '121.41.198.211:9421',
-    '--stun', opts.stunAddr || '121.41.198.211:3478',
+    '--udp-relay', opts.udpRelay || '39.97.175.255:9421',
+    '--stun', opts.stunAddr || '39.97.175.255:3478',
     '--display', String(opts.displayIndex ?? 0),
     '--fps', String(opts.maxFps || 60),
     '--bitrate', String(opts.bitrateKbps || 16000),

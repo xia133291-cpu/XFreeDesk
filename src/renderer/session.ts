@@ -3,10 +3,10 @@ import type { QualityPresetId, RemoteInputEvent } from '../shared/types';
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:121.41.198.211:3478' },
+  { urls: 'stun:39.97.175.255:3478' },
   { urls: 'stun:stun.qq.com:3478' },
   {
-    urls: ['turn:121.41.198.211:3478?transport=udp', 'turn:121.41.198.211:3478?transport=tcp'],
+    urls: ['turn:39.97.175.255:3478?transport=udp', 'turn:39.97.175.255:3478?transport=tcp'],
     username: 'xfreedesk',
     credential: 'xfreedesk2026',
   },
@@ -827,16 +827,11 @@ function attachRemoteKeyboardAndFocusHandlers(targetWin: Window): void {
     }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyV') {
       if (e.repeat) return;
-      const sentFiles = await pasteClipboardFilesOrText();
-      if (sentFiles) return;
-      const text = await window.remoteApi.readClipboard();
-      if (text) {
-        dispatchClipboardText(text);
-      }
-      sendControl({ type: 'key-down', code: 'ControlLeft', key: 'Control' });
-      sendControl({ type: 'key-down', code: 'KeyV', key: 'v' });
-      sendControl({ type: 'key-up', code: 'KeyV', key: 'v' });
-      sendControl({ type: 'key-up', code: 'ControlLeft', key: 'Control' });
+      // Only sync local clipboard to remote if local clipboard actually changed;
+      // otherwise preserve the remote computer's own clipboard (e.g. remote CF_HDROP files copied for WeChat / Codex).
+      await syncLocalClipboardFilesToRemote();
+      await syncLocalClipboardTextToRemote();
+      sendControl({ type: 'key-down', code: e.code, key: e.key });
       return;
     }
     sendControl({ type: 'key-down', code: e.code, key: e.key });
@@ -1353,7 +1348,7 @@ function updateNetworkDetailsPanel(data: {
   encodeMode: string;
   captureMode: string;
 }): void {
-  const levelClass = data.rttMs <= 50 ? 'net-good' : data.rttMs <= 120 ? 'net-warn' : 'net-poor';
+  const levelClass = data.rttMs <= 150 ? 'net-good' : data.rttMs <= 300 ? 'net-warn' : 'net-poor';
   const pill = document.getElementById('btnNetDetails');
   const bars = document.getElementById('ndSignalBars');
   if (pill) {
@@ -1488,28 +1483,109 @@ function bindEvents(): void {
     $('stageContainer').classList.toggle('control-active', (e.target as HTMLInputElement).checked);
     applyViewerCursorMode();
   };
-  $<HTMLInputElement>('tbPixelPerfect').onchange = (e) => {
-    const checked = (e.target as HTMLInputElement).checked;
-    $('stageContainer').classList.toggle('pixel-mode', checked);
-    $('stageContainer').classList.toggle('fit-mode', !checked);
+  let currentScaleMode = 'fit';
+  function applySessionScaleMode(mode: string): void {
+    currentScaleMode = mode;
+    const stage = $('stageContainer');
     const v = $<HTMLVideoElement>('remoteVideo');
     const c = $<HTMLCanvasElement>('nativeCanvas');
-    if (checked) {
-      const dpr = window.devicePixelRatio || 1;
-      if (v.videoWidth > 0) {
-        v.style.width = `${Math.round(v.videoWidth / dpr)}px`;
-        v.style.height = `${Math.round(v.videoHeight / dpr)}px`;
-      }
-      if (c.width > 0) {
-        c.style.width = `${Math.round(c.width / dpr)}px`;
-        c.style.height = `${Math.round(c.height / dpr)}px`;
-      }
-    } else {
+    stage.classList.remove('contain-mode', 'fit-mode', 'zoom-mode', 'pixel-mode');
+    if (mode === 'fit') {
+      stage.classList.add('contain-mode');
       v.style.width = '';
       v.style.height = '';
       c.style.width = '';
       c.style.height = '';
+    } else if (mode === 'fill') {
+      stage.classList.add('fit-mode');
+      v.style.width = '';
+      v.style.height = '';
+      c.style.width = '';
+      c.style.height = '';
+    } else {
+      const z = parseFloat(mode) || 1;
+      const dpr = window.devicePixelRatio || 1;
+      stage.classList.add('zoom-mode');
+      if (v.videoWidth > 0) {
+        v.style.width = `${Math.round((v.videoWidth / dpr) * z)}px`;
+        v.style.height = `${Math.round((v.videoHeight / dpr) * z)}px`;
+      }
+      if (c.width > 0) {
+        c.style.width = `${Math.round((c.width / dpr) * z)}px`;
+        c.style.height = `${Math.round((c.height / dpr) * z)}px`;
+      }
     }
+  }
+  const scaleSelect = document.getElementById('tbScaleSelect') as HTMLSelectElement | null;
+  if (scaleSelect) {
+    scaleSelect.onchange = () => applySessionScaleMode(scaleSelect.value);
+  }
+  $<HTMLVideoElement>('remoteVideo').addEventListener('loadedmetadata', () => {
+    applySessionScaleMode(currentScaleMode);
+  });
+  $('stageContainer').addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const steps = ['0.5', '0.75', '1', '1.25', '1.5', '2'];
+    let idx = steps.indexOf(currentScaleMode);
+    if (idx === -1) idx = 2;
+    idx = e.deltaY < 0 ? Math.min(steps.length - 1, idx + 1) : Math.max(0, idx - 1);
+    const next = steps[idx];
+    if (scaleSelect) scaleSelect.value = next;
+    applySessionScaleMode(next);
+    showToast(`画面缩放: ${Math.round(parseFloat(next) * 100)}%`, 'info');
+  }, { passive: false });
+
+  function sendSessionResolution(val: string): void {
+    const stage = $('stageContainer');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    let mode: 'native' | 'fit-window' | 'fixed' = 'native';
+    let width = 0;
+    let height = 0;
+    if (val === 'fit-window') {
+      mode = 'fit-window';
+      width = Math.max(640, Math.round(stage.clientWidth * dpr));
+      height = Math.max(360, Math.round(stage.clientHeight * dpr));
+    } else if (val !== 'native') {
+      mode = 'fixed';
+      const [wStr, hStr] = val.split('x');
+      width = parseInt(wStr, 10) || 0;
+      height = parseInt(hStr, 10) || 0;
+    }
+
+    if (nativeWs && nativeWs.readyState === WebSocket.OPEN) {
+      const activePreset = ($<HTMLSelectElement>('tbQualitySelect')?.value || config?.quality || 'native-ultra') as string;
+      const q = NATIVE_QUALITY_MAP[activePreset] || NATIVE_QUALITY_MAP['native-ultra'];
+      let scalePct = q.scalePct;
+      if (mode !== 'native' && width > 0) {
+        const baseW = nativeVideoSize.width || 1920;
+        scalePct = Math.max(30, Math.min(100, Math.round((width / baseW) * 100)));
+      }
+      nativeWs.send(JSON.stringify({ type: 'bitrate', kbps: q.kbps, fps: q.fps, scalePct }));
+      nativeWs.send(JSON.stringify({ type: 'keyframe' }));
+    }
+    if (controlChannel && controlChannel.readyState === 'open') {
+      controlChannel.send(JSON.stringify(mode === 'native' ? { type: 'set-resolution', mode: 'native' } : { type: 'set-resolution', mode, width, height }));
+    }
+  }
+  const resSelect = document.getElementById('tbResolutionSelect') as HTMLSelectElement | null;
+  let resResizeTimer: number | null = null;
+  if (resSelect) {
+    resSelect.onchange = () => {
+      sendSessionResolution(resSelect.value);
+      showToast(`已切换分辨率: ${resSelect.options[resSelect.selectedIndex]?.text || resSelect.value}`, 'info');
+    };
+  }
+  window.addEventListener('resize', () => {
+    if (resSelect?.value !== 'fit-window') return;
+    if (resResizeTimer !== null) clearTimeout(resResizeTimer);
+    resResizeTimer = window.setTimeout(() => sendSessionResolution('fit-window'), 300);
+  });
+
+  $<HTMLInputElement>('tbPixelPerfect').onchange = (e) => {
+    const checked = (e.target as HTMLInputElement).checked;
+    applySessionScaleMode(checked ? '1' : 'fit');
+    if (scaleSelect) scaleSelect.value = checked ? '1' : 'fit';
   };
   $<HTMLInputElement>('tbAudioToggle').onchange = (e) => {
     $<HTMLVideoElement>('remoteVideo').muted = !(e.target as HTMLInputElement).checked;
@@ -1617,6 +1693,60 @@ function bindEvents(): void {
     a.download = `XFreeDesk_${Date.now()}.png`;
     a.click();
   };
+  let fsHideTimer: number | null = null;
+  const fsHandle = document.getElementById('fsTopHandle');
+  const fsDrawer = $('sessionToolbarDrawer');
+  function showFsToolbarTemporarily(): void {
+    if (!document.fullscreenElement) return;
+    fsDrawer.classList.remove('hidden');
+    fsHandle?.classList.add('hidden');
+    if (fsHideTimer !== null) {
+      clearTimeout(fsHideTimer);
+      fsHideTimer = null;
+    }
+  }
+  function scheduleHideFsToolbar(): void {
+    if (!document.fullscreenElement) return;
+    if (fsHideTimer !== null) clearTimeout(fsHideTimer);
+    fsHideTimer = window.setTimeout(() => {
+      if (!document.fullscreenElement) return;
+      fsDrawer.classList.add('hidden');
+      fsHandle?.classList.remove('hidden');
+    }, 1000);
+  }
+  if (fsHandle) {
+    fsHandle.addEventListener('mouseenter', showFsToolbarTemporarily);
+    fsHandle.addEventListener('click', showFsToolbarTemporarily);
+  }
+  fsDrawer.addEventListener('mouseenter', () => {
+    if (fsHideTimer !== null) {
+      clearTimeout(fsHideTimer);
+      fsHideTimer = null;
+    }
+  });
+  fsDrawer.addEventListener('mouseleave', scheduleHideFsToolbar);
+  document.addEventListener('mousemove', (e) => {
+    if (!document.fullscreenElement) return;
+    if (e.clientY <= 8) showFsToolbarTemporarily();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const isFs = Boolean(document.fullscreenElement);
+    $('sessionOverlay').classList.toggle('is-fullscreen', isFs);
+    const fsBtn = $('tbFullscreen');
+    fsBtn.innerHTML = isFs
+      ? '<i data-lucide="minimize-2" class="ico-xs"></i> 退出全屏'
+      : '<i data-lucide="maximize-2" class="ico-xs"></i> 全屏';
+    (window as any).lucide?.createIcons();
+    if (isFs) {
+      fsDrawer.classList.add('hidden');
+      fsHandle?.classList.remove('hidden');
+    } else {
+      if (fsHideTimer !== null) clearTimeout(fsHideTimer);
+      fsDrawer.classList.remove('hidden');
+      fsHandle?.classList.add('hidden');
+    }
+  });
+
   $('tbFullscreen').onclick = () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});

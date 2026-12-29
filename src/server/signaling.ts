@@ -1093,7 +1093,7 @@ export async function startSignalingServer(port = 9420): Promise<SignalingServer
           }
           const prev = peers.get(cleanId);
           if (prev && prev.ws !== ws) {
-            try { prev.ws.terminate(); } catch { /* ignore */ }
+            try { prev.ws.close(4001, 'replaced'); } catch { /* ignore */ }
           }
           currentDeviceId = cleanId;
           peers.set(cleanId, {

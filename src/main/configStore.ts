@@ -37,7 +37,7 @@ export class ConfigStore {
       requireConfirm: false,
       allowClipboard: true,
       autoLockOnDisconnect: false,
-      signalingUrl: 'ws://121.41.198.211:9420',
+      signalingUrl: 'ws://39.97.175.255:9420',
       turnServer: { urls: '', username: '', credential: '' },
       defaultQuality: 'native-ultra',
       savedDevices: [],
@@ -60,9 +60,13 @@ export class ConfigStore {
     try {
       if (fs.existsSync(this.filePath)) {
         const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as Partial<AppSettings>;
+        const migratedUrl = raw.signalingUrl && raw.signalingUrl.includes('121.41.198.211')
+          ? raw.signalingUrl.replace(/121\.41\.198\.211/g, '39.97.175.255')
+          : raw.signalingUrl;
         return {
           ...defaults,
           ...raw,
+          signalingUrl: migratedUrl || defaults.signalingUrl,
           tempPassword: raw.tempPassword || generateTempPassword(),
           turnServer: { ...defaults.turnServer, ...(raw.turnServer || {}) },
           savedDevices: Array.isArray(raw.savedDevices) ? raw.savedDevices : [],

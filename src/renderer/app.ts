@@ -143,13 +143,13 @@ const PRESETS: Record<
 };
 
 const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:121.41.198.211:3478' },
+  { urls: 'stun:39.97.175.255:3478' },
   { urls: 'stun:stun.qq.com:3478' },
 ];
 
 const DEFAULT_TURN_SERVERS: RTCIceServer[] = [
   {
-    urls: ['turn:121.41.198.211:3478?transport=udp', 'turn:121.41.198.211:3478?transport=tcp'],
+    urls: ['turn:39.97.175.255:3478?transport=udp', 'turn:39.97.175.255:3478?transport=tcp'],
     username: 'xfreedesk',
     credential: 'xfreedesk2026',
   },
@@ -276,7 +276,7 @@ function refreshIcons(): void {
 }
 
 function getAuthBaseUrl(): string {
-  const raw = (settings?.signalingUrl || 'ws://121.41.198.211:9420').trim();
+  const raw = (settings?.signalingUrl || 'ws://39.97.175.255:9420').trim();
   return raw.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/+$/, '');
 }
 
@@ -1042,10 +1042,10 @@ function updateNetworkBadges(online: boolean, text: string, rttMs?: number): voi
   const ms = rttMs ?? lastLatencyMs;
   let pillTone = 'net-good';
   let label = '网络良好';
-  if (ms !== null && ms > 200) {
+  if (ms !== null && ms > 300) {
     pillTone = 'net-poor';
     label = '延迟较高';
-  } else if (ms !== null && ms > 80) {
+  } else if (ms !== null && ms > 150) {
     pillTone = 'net-warn';
     label = '网络波动';
   }
@@ -1138,10 +1138,14 @@ function connectSignaling(): void {
       }
     }, 20000);
   };
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
     if (wsKeepaliveTimer !== null) {
       clearInterval(wsKeepaliveTimer);
       wsKeepaliveTimer = null;
+    }
+    if (ev.code === 4001) {
+      updateNetworkBadges(false, '设备已在另一实例上线');
+      return;
     }
     scheduleSignalingReconnect();
   };
@@ -1508,9 +1512,9 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
     } | undefined;
     try {
       const hostDisplays = await window.remoteApi.getDisplays();
-      const baseWs = (settings.signalingUrl || 'ws://121.41.198.211:9420').replace(/\/+$/, '');
+      const baseWs = (settings.signalingUrl || 'ws://39.97.175.255:9420').replace(/\/+$/, '');
       const relayWsUrl = `${baseWs}/relay`;
-      let signalHost = '121.41.198.211';
+      let signalHost = '39.97.175.255';
       try {
         signalHost = new URL(baseWs).hostname || signalHost;
       } catch {
@@ -1730,6 +1734,23 @@ async function handleIncomingConnectRequest(msg: Extract<SignalingMessage, { typ
         }
         if (parsed.type === 'multi-stream-mode' && hostPc && activeViewerId) {
           await ensureExtraHostStreams(Boolean(parsed.enabled));
+          return;
+        }
+        if (parsed.type === 'set-resolution' && hostStream) {
+          const track = hostStream.getVideoTracks()[0];
+          if (track) {
+            try {
+              if (parsed.mode === 'native') {
+                await track.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2160 } });
+              } else if (parsed.width && parsed.height) {
+                const w = Math.max(640, Math.min(3840, Number(parsed.width)));
+                const h = Math.max(360, Math.min(2160, Number(parsed.height)));
+                await track.applyConstraints({ width: { ideal: w, max: w }, height: { ideal: h, max: h } });
+              }
+            } catch (err) {
+              console.warn('applyConstraints failed:', err);
+            }
+          }
           return;
         }
         if (parsed.type === 'privacy-screen-toggle') {
@@ -4112,10 +4133,88 @@ async function init(): Promise<void> {
     activeHostId = null;
     $('viewerActiveBanner').classList.add('hidden');
   });
+  let currentScaleMode = 'fit';
+  function applyVideoScaleMode(mode: string): void {
+    currentScaleMode = mode;
+    const stage = $('stageContainer');
+    const video = $<HTMLVideoElement>('remoteVideo');
+    stage.classList.remove('contain-mode', 'fit-mode', 'zoom-mode', 'pixel-mode');
+    if (mode === 'fit') {
+      stage.classList.add('contain-mode');
+      video.style.width = '';
+      video.style.height = '';
+    } else if (mode === 'fill') {
+      stage.classList.add('fit-mode');
+      video.style.width = '';
+      video.style.height = '';
+    } else {
+      const z = parseFloat(mode) || 1;
+      stage.classList.add('zoom-mode');
+      if (video.videoWidth && video.videoHeight) {
+        video.style.width = `${Math.round(video.videoWidth * z)}px`;
+        video.style.height = `${Math.round(video.videoHeight * z)}px`;
+      }
+    }
+  }
+  const scaleSelect = document.getElementById('tbScaleSelect') as HTMLSelectElement | null;
+  if (scaleSelect) {
+    scaleSelect.onchange = () => applyVideoScaleMode(scaleSelect.value);
+  }
+  $<HTMLVideoElement>('remoteVideo').addEventListener('loadedmetadata', () => {
+    applyVideoScaleMode(currentScaleMode);
+  });
+  $('stageContainer').addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const steps = ['0.5', '0.75', '1', '1.25', '1.5', '2'];
+    let idx = steps.indexOf(currentScaleMode);
+    if (idx === -1) idx = 2;
+    idx = e.deltaY < 0 ? Math.min(steps.length - 1, idx + 1) : Math.max(0, idx - 1);
+    const next = steps[idx];
+    if (scaleSelect) scaleSelect.value = next;
+    applyVideoScaleMode(next);
+    showToast(`画面缩放: ${Math.round(parseFloat(next) * 100)}%`, 'info');
+  }, { passive: false });
+
+  function sendResolutionSelection(val: string): void {
+    if (!controlChannel || controlChannel.readyState !== 'open') return;
+    if (val === 'native') {
+      controlChannel.send(JSON.stringify({ type: 'set-resolution', mode: 'native' }));
+      return;
+    }
+    if (val === 'fit-window') {
+      const stage = $('stageContainer');
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(640, Math.round(stage.clientWidth * dpr));
+      const h = Math.max(360, Math.round(stage.clientHeight * dpr));
+      controlChannel.send(JSON.stringify({ type: 'set-resolution', mode: 'fit-window', width: w, height: h }));
+      return;
+    }
+    const [wStr, hStr] = val.split('x');
+    const width = parseInt(wStr, 10);
+    const height = parseInt(hStr, 10);
+    if (width && height) {
+      controlChannel.send(JSON.stringify({ type: 'set-resolution', mode: 'fixed', width, height }));
+    }
+  }
+  const resSelect = document.getElementById('tbResolutionSelect') as HTMLSelectElement | null;
+  let resResizeTimer: number | null = null;
+  if (resSelect) {
+    resSelect.onchange = () => {
+      sendResolutionSelection(resSelect.value);
+      showToast(`已切换分辨率: ${resSelect.options[resSelect.selectedIndex]?.text || resSelect.value}`, 'info');
+    };
+  }
+  window.addEventListener('resize', () => {
+    if (resSelect?.value !== 'fit-window') return;
+    if (resResizeTimer !== null) clearTimeout(resResizeTimer);
+    resResizeTimer = window.setTimeout(() => sendResolutionSelection('fit-window'), 300);
+  });
+
   $<HTMLInputElement>('tbPixelPerfect').onchange = (e) => {
     const checked = (e.target as HTMLInputElement).checked;
-    $('stageContainer').classList.toggle('pixel-mode', checked);
-    $('stageContainer').classList.toggle('fit-mode', !checked);
+    applyVideoScaleMode(checked ? '1' : 'fit');
+    if (scaleSelect) scaleSelect.value = checked ? '1' : 'fit';
   };
   $<HTMLSelectElement>('tbShortcutSelect').onchange = (e) => {
     const val = (e.target as HTMLSelectElement).value as 'win-d' | 'alt-tab' | 'cmd-tab' | 'ctrl-alt-del' | 'lock-screen' | '';
@@ -4171,6 +4270,61 @@ async function init(): Promise<void> {
     a.download = `XFreeDesk_${Date.now()}.png`;
     a.click();
   };
+  let fsHideTimer: number | null = null;
+  const fsHandle = document.getElementById('fsTopHandle');
+  const fsDrawer = $('sessionToolbarDrawer');
+  function showFsToolbarTemporarily(): void {
+    if (!document.fullscreenElement) return;
+    fsDrawer.classList.remove('hidden');
+    fsHandle?.classList.add('hidden');
+    if (fsHideTimer !== null) {
+      clearTimeout(fsHideTimer);
+      fsHideTimer = null;
+    }
+  }
+  function scheduleHideFsToolbar(): void {
+    if (!document.fullscreenElement) return;
+    if (fsHideTimer !== null) clearTimeout(fsHideTimer);
+    fsHideTimer = window.setTimeout(() => {
+      if (!document.fullscreenElement) return;
+      fsDrawer.classList.add('hidden');
+      fsHandle?.classList.remove('hidden');
+    }, 1000);
+  }
+  if (fsHandle) {
+    fsHandle.addEventListener('mouseenter', showFsToolbarTemporarily);
+    fsHandle.addEventListener('click', showFsToolbarTemporarily);
+  }
+  fsDrawer.addEventListener('mouseenter', () => {
+    if (fsHideTimer !== null) {
+      clearTimeout(fsHideTimer);
+      fsHideTimer = null;
+    }
+  });
+  fsDrawer.addEventListener('mouseleave', scheduleHideFsToolbar);
+  $('sessionOverlay').addEventListener('mousemove', (e) => {
+    if (!document.fullscreenElement) return;
+    if (e.clientY <= 8) showFsToolbarTemporarily();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    const isFs = Boolean(document.fullscreenElement);
+    const ov = $('sessionOverlay');
+    ov.classList.toggle('is-fullscreen', isFs);
+    const fsBtn = $('tbFullscreen');
+    fsBtn.innerHTML = isFs
+      ? '<i data-lucide="minimize-2" class="ico-xs"></i> 退出全屏'
+      : '<i data-lucide="maximize-2" class="ico-xs"></i> 全屏';
+    refreshIcons();
+    if (isFs) {
+      fsDrawer.classList.add('hidden');
+      fsHandle?.classList.remove('hidden');
+    } else {
+      if (fsHideTimer !== null) clearTimeout(fsHideTimer);
+      fsDrawer.classList.remove('hidden');
+      fsHandle?.classList.add('hidden');
+    }
+  });
+
   $('tbFullscreen').onclick = () => {
     const ov = $('sessionOverlay');
     if (document.fullscreenElement) document.exitFullscreen();

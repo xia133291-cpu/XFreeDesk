@@ -814,7 +814,7 @@ function renderDeviceCards(): void {
             <span title="${item.subtitle}">${item.subtitle}</span>
           </div>
         </div>
-        <span class="status-badge ${item.online ? 'on' : 'off'}"><i class="status-dot"></i>${item.online ? '在线' : '离线'}</span>
+        <span class="status-badge ${item.online ? 'on' : 'off'}">${item.online ? '在线' : '离线'}</span>
       </div>
       <div class="dc-mid">
         <div><span>设备代码</span><strong>${formatId(item.deviceId)}</strong></div>
@@ -841,7 +841,7 @@ function renderDeviceCards(): void {
                   ? '信令未连接 · 暂不可控'
                   : '设备离线 · 暂不可控';
           const iconName = isReady ? (item.isBound && !item.isLocal ? 'link' : 'shield-check') : 'shield-alert';
-          return `<span class="dc-sec" style="${isReady ? 'color:var(--green-text);' : ''}"><i data-lucide="${iconName}" class="ico-xs"></i> ${statusLabel}</span>`;
+          return `<span class="dc-sec ${isReady ? 'is-ready' : ''}"><i data-lucide="${iconName}" class="ico-xs"></i> ${statusLabel}</span>`;
         })()}
         <div class="dc-actions">
           ${
@@ -1894,7 +1894,7 @@ async function cleanupHostSession(): Promise<void> {
     rSel.disabled = true;
     $('remotePaneFooter').textContent = '未连接';
     $('remoteSelectedCount').textContent = '已选 0 项';
-    $('remoteFileList').innerHTML = '<div class="empty-pane-hint">连接远程设备后可浏览对方目录并互传文件</div>';
+    renderRemoteDisconnectedHint();
   }
   await window.remoteApi.stopInputController();
 }
@@ -2111,7 +2111,22 @@ function cleanupViewerSession(): void {
   rSel.disabled = true;
   $('remotePaneFooter').textContent = '未连接';
   $('remoteSelectedCount').textContent = '已选 0 项';
-  $('remoteFileList').innerHTML = '<div class="empty-pane-hint">连接远程设备后可浏览对方目录并互传文件</div>';
+  renderRemoteDisconnectedHint();
+}
+
+function renderRemoteDisconnectedHint(): void {
+  const list = $('remoteFileList');
+  list.innerHTML = `
+    <div class="empty-pane-state">
+      <div class="empty-pane-icon"><i data-lucide="laptop" class="ico-md"></i></div>
+      <div class="empty-pane-title">未连接远程设备</div>
+      <div class="empty-pane-desc">从设备列表发起文件传输或远程控制后，即可在此浏览对方目录并互传文件</div>
+      <button type="button" class="btn-outline-sm empty-pane-action" data-go-devices="1"><i data-lucide="monitor" class="ico-xs"></i> 前往设备列表</button>
+    </div>
+  `;
+  const goBtn = list.querySelector('[data-go-devices]') as HTMLButtonElement | null;
+  if (goBtn) goBtn.onclick = () => switchWorkspacePage('devices');
+  refreshIcons();
 }
 
 // ==================== 文件浏览器与双向传输 ====================
@@ -2137,7 +2152,7 @@ function renderLocalListFiltered(): void {
     const row = document.createElement('div');
     row.className = `fp-row ${isSel ? 'selected' : ''}`;
     row.innerHTML = `
-      <div class="fp-name-cell"><input type="checkbox" ${isSel ? 'checked' : ''} /><i data-lucide="${entry.isDirectory ? 'folder' : 'file'}" class="ico-xs"></i><span></span></div>
+      <div class="fp-name-cell"><input type="checkbox" ${isSel ? 'checked' : ''} /><i data-lucide="${entry.isDirectory ? 'folder' : 'file'}" class="ico-xs ${entry.isDirectory ? 'fp-ico-folder' : 'fp-ico-file'}"></i><span></span></div>
       <span class="fp-muted">${entry.isDirectory ? '—' : formatBytes(entry.size)}</span>
       <span class="fp-muted">${formatMtime(entry.mtimeMs)}</span>
     `;
@@ -2229,7 +2244,7 @@ function renderRemoteDirectory(): void {
     const row = document.createElement('div');
     row.className = `fp-row ${isSel ? 'selected' : ''}`;
     row.innerHTML = `
-      <div class="fp-name-cell"><input type="checkbox" ${isSel ? 'checked' : ''} /><i data-lucide="${entry.isDirectory ? 'folder' : 'file'}" class="ico-xs"></i><span></span></div>
+      <div class="fp-name-cell"><input type="checkbox" ${isSel ? 'checked' : ''} /><i data-lucide="${entry.isDirectory ? 'folder' : 'file'}" class="ico-xs ${entry.isDirectory ? 'fp-ico-folder' : 'fp-ico-file'}"></i><span></span></div>
       <span class="fp-muted">${entry.isDirectory ? '—' : formatBytes(entry.size)}</span>
       <span class="fp-muted">${formatMtime(entry.mtimeMs)}</span>
     `;
@@ -2269,8 +2284,10 @@ function formatSpeed(bps: number): string {
 
 function renderTransferQueue(): void {
   const list = $('transferQueueList');
+  const card = $('transferQueueCard');
   const activeCount = queueTasks.filter((t) => !t.done).length;
   $('tqActiveBadge').textContent = `${activeCount} 个进行中`;
+  card.classList.toggle('is-empty', queueTasks.length === 0);
 
   if (queueTasks.length === 0) {
     list.innerHTML = '<div class="empty-pane-hint">暂无传输任务</div>';
@@ -3692,6 +3709,9 @@ async function init(): Promise<void> {
     showToast('临时密码已刷新', 'success');
   };
   $('btnBackToDevices').onclick = closeConnectOverlay;
+  $('connectOverlay').onclick = (e) => {
+    if (e.target === $('connectOverlay')) closeConnectOverlay();
+  };
   $('btnCoCancel').onclick = () => {
     const target = activeHostId || cleanId($<HTMLInputElement>('coTargetId').value);
     if (target) {
@@ -3969,7 +3989,7 @@ async function init(): Promise<void> {
   };
   $('btnSendMidArrow').onclick = uploadSelected;
   $('btnFileUploadSelected').onclick = uploadSelected;
-  $('btnFileDownloadSelected').onclick = () => {
+  const downloadSelected = () => {
     const selected = remoteEntries.filter((e) => selectedRemotePaths.has(e.fullPath));
     if (selected.length === 0) {
       showToast('请先在右侧远程目录中选择文件或文件夹', 'error');
@@ -3980,6 +4000,11 @@ async function init(): Promise<void> {
       fileChannel.send(JSON.stringify({ type: 'file-pull-req', path: entry.fullPath, isDirectory: entry.isDirectory, targetDir: localCurrentPath || undefined }));
     }
   };
+  $('btnFileDownloadSelected').onclick = downloadSelected;
+  const recvMidBtn = document.getElementById('btnRecvMidArrow');
+  if (recvMidBtn) recvMidBtn.onclick = downloadSelected;
+  const initialEmptyGoDevices = document.querySelector('#remoteFileList [data-go-devices]') as HTMLButtonElement | null;
+  if (initialEmptyGoDevices) initialEmptyGoDevices.onclick = () => switchWorkspacePage('devices');
   $('btnLocalDelete').onclick = async () => {
     const selected = localEntries.filter((e) => selectedLocalPaths.has(e.fullPath));
     if (selected.length === 0) {

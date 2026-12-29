@@ -363,7 +363,11 @@
 
         <!-- 页面: 文件传输 -->
         <section id="page-files" class="ws-page">
-          <div class="page-head-row end-only">
+          <div class="page-head-row files-topbar">
+            <div class="files-status-hint">
+              <span class="files-hint-pill"><i data-lucide="arrow-left-right" class="ico-xs"></i> 双向文件传输</span>
+              <span class="files-hint-sub">支持拖拽或勾选文件互传，双击文件夹进入目录</span>
+            </div>
             <div class="page-head-actions">
               <button id="btnScrollToQueue" class="btn-outline-sm"><i data-lucide="clock" class="ico-xs"></i> 传输记录</button>
               <button id="btnFileDownloadSelected" class="btn-outline-sm"><i data-lucide="arrow-down" class="ico-xs"></i> 下载到本地</button>
@@ -377,7 +381,7 @@
               <div class="fp-header">
                 <div class="fp-title">
                   <span class="fp-icon blue"><i data-lucide="monitor" class="ico-sm"></i></span>
-                  <div>
+                  <div class="fp-title-text">
                     <strong id="localPaneTitle">本机</strong>
                     <span id="localPanePath" class="fp-path">加载中...</span>
                   </div>
@@ -412,7 +416,8 @@
 
             <!-- 中间传输按钮 -->
             <div class="pane-mid-action">
-              <button id="btnSendMidArrow" class="mid-circle-btn" title="发送选中文件到远程"><i data-lucide="arrow-right" class="ico-sm"></i></button>
+              <button id="btnSendMidArrow" class="mid-circle-btn" title="上传选中文件到远程"><i data-lucide="arrow-right" class="ico-sm"></i></button>
+              <button id="btnRecvMidArrow" class="mid-circle-btn secondary" title="下载选中远程文件到本地"><i data-lucide="arrow-left" class="ico-sm"></i></button>
             </div>
 
             <!-- 右栏：远程文件 -->
@@ -420,7 +425,7 @@
               <div class="fp-header">
                 <div class="fp-title">
                   <span class="fp-icon green"><i data-lucide="laptop" class="ico-sm"></i></span>
-                  <div>
+                  <div class="fp-title-text">
                     <strong id="remotePaneTitle">远程设备</strong>
                     <span id="remotePanePath" class="fp-path">未建立连接</span>
                   </div>
@@ -447,7 +452,12 @@
                 <span>修改时间</span>
               </div>
               <div id="remoteFileList" class="fp-list">
-                <div class="empty-pane-hint">连接远程设备后可浏览对方目录并互传文件</div>
+                <div class="empty-pane-state">
+                  <div class="empty-pane-icon"><i data-lucide="laptop" class="ico-md"></i></div>
+                  <div class="empty-pane-title">未连接远程设备</div>
+                  <div class="empty-pane-desc">从设备列表发起文件传输或远程控制后，即可在此浏览对方目录并互传文件</div>
+                  <button type="button" class="btn-outline-sm empty-pane-action" data-go-devices="1"><i data-lucide="monitor" class="ico-xs"></i> 前往设备列表</button>
+                </div>
               </div>
               <div class="fp-footer">
                 <span id="remotePaneFooter">未连接</span>
@@ -456,7 +466,7 @@
             </div>
           </div>
 
-          <div class="transfer-queue-card" id="transferQueueCard">
+          <div class="transfer-queue-card is-empty" id="transferQueueCard">
             <div class="tq-head">
               <div class="tq-title">
                 <strong>传输队列</strong>
@@ -723,39 +733,30 @@
     </div>
   </div>
 
-  <!-- ==================== 画面 3: 发起远程连接 / 连接中 ==================== -->
-  <div id="connectOverlay" class="dark-overlay hidden">
-    <header class="dark-topbar">
-      <div class="brand-dark">
-        <img src="./freedesk-logo.svg" class="fd-brand-icon sm" alt="XFreeDesk" />
-        <span>XFreeDesk</span>
-        <span class="dt-nav">发起连接 · 设备列表 · 文件传输</span>
-      </div>
-      <div class="th-right">
-        <button id="coNetStatus" type="button" class="net-pill-btn net-poor" title="点击查看网络详情">
-          <svg class="net-bars" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <rect x="1.5" y="10" width="2.5" height="4.5" rx="0.8"/>
-            <rect x="5.5" y="7" width="2.5" height="7.5" rx="0.8"/>
-            <rect x="9.5" y="4" width="2.5" height="10.5" rx="0.8"/>
-            <rect x="13.5" y="1.5" width="2.5" height="13" rx="0.8"/>
-          </svg>
-          <span id="coNetRttVal">未连接</span>
-        </button>
-        <div class="win-controls">
-          <button class="wc-btn win-min" title="最小化"><i data-lucide="minus" class="ico-xs"></i></button>
-          <button class="wc-btn win-max" title="最大化/还原"><i data-lucide="square" class="ico-xs"></i></button>
-          <button class="wc-btn close win-close" title="关闭"><i data-lucide="x" class="ico-xs"></i></button>
+  <!-- ==================== 画面 3: 发起远程连接弹窗 ==================== -->
+  <div id="connectOverlay" class="modal-backdrop connect-modal-backdrop hidden">
+    <div class="connect-modal-dialog">
+      <div class="co-modal-header">
+        <div class="co-modal-title">
+          <img src="./freedesk-logo.svg" class="fd-brand-icon sm" alt="XFreeDesk" />
+          <strong>发起远程连接</strong>
+        </div>
+        <div class="co-modal-actions">
+          <button id="coNetStatus" type="button" class="net-pill-btn net-poor" title="点击查看网络详情">
+            <svg class="net-bars" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <rect x="1.5" y="10" width="2.5" height="4.5" rx="0.8"/>
+              <rect x="5.5" y="7" width="2.5" height="7.5" rx="0.8"/>
+              <rect x="9.5" y="4" width="2.5" height="10.5" rx="0.8"/>
+              <rect x="13.5" y="1.5" width="2.5" height="13" rx="0.8"/>
+            </svg>
+            <span id="coNetRttVal">未连接</span>
+          </button>
+          <button id="btnBackToDevices" type="button" class="co-close-btn" title="关闭"><i data-lucide="x" class="ico-sm"></i></button>
         </div>
       </div>
-    </header>
-
-    <div class="connect-workspace">
-      <button id="btnBackToDevices" class="back-link"><i data-lucide="arrow-left" class="ico-xs"></i> 返回设备列表</button>
 
       <div class="connect-split">
         <div class="co-left-card">
-          <h1>发起远程连接</h1>
-
           <label class="co-field">
             <div class="co-field-head">
               <span>设备代码</span>
